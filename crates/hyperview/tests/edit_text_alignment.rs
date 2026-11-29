@@ -3,7 +3,7 @@
 //! Every case here is a piece of lettering the way real drawings carry it: a
 //! title, a numbered note, CAD letters set one at a time, kerning in a TJ, a
 //! drawing scaled by its own `cm`, squeezed by `Tz`, spaced by `Tc`, turned,
-//! inside a Form XObject (how a flattened stamp or markup is kept), in a CID
+//! inside a Form `XObject` (how a flattened stamp or markup is kept), in a CID
 //! font with a ligature, in a Type3 font, an OCR layer, and lettering that is
 //! only lines. Each case is drawn alone on a sheet turned 0, 90, 180 and 270
 //! degrees and on a cropped sheet, and the box Edit Text puts round it has to
@@ -13,7 +13,29 @@
 //! sheet per turn with the boxes over it, as the tool shows them, so a person
 //! can look.
 
+use std::fmt::Write as _; // WHAT: write! onto a String. WHY: fixture text is built up in place, not a string per piece
 use std::path::{Path, PathBuf}; // WHAT: file paths. WHY: fixtures are written and read as files.
+
+/// A count as a float for sums. // WHAT: a small count as f64. WHY: fixtures count a few dozen things, never anywhere near u32's end
+fn float(count: usize) -> f64 {
+    f64::from(u32::try_from(count).expect("a small count")) // WHAT: a checked conversion. WHY: no cast, and a count that big is a broken fixture
+}
+
+/// A count as the two-byte number a font table holds. // WHAT: a small count as u16. WHY: the fixture font's tables are written in it
+fn short(count: usize) -> u16 {
+    u16::try_from(count).expect("it fits two bytes") // WHAT: a checked conversion. WHY: a fixture font is tiny, so a miss is a bug
+}
+
+/// A count as the four-byte number a font table holds. // WHAT: a count as u32. WHY: the fixture font's offsets are written in it
+fn wide(count: usize) -> u32 {
+    u32::try_from(count).expect("it fits four bytes") // WHAT: a checked conversion. WHY: a fixture font is tiny, so a miss is a bug
+}
+
+/// A length in pixels, or a count of steps, as a whole number, never below zero. // WHAT: a float cut to a whole number. WHY: pictures and their lines are measured in pixels
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // WHAT: a float cut to a whole number by a cast. WHY: no conversion without a cast exists for a float; the value is held at zero or more first, and Rust's cast saturates
+fn whole(value: f64) -> u32 {
+    value.max(0.0) as u32 // WHAT: cut. WHY: see above
+}
 
 /// Pixels to a point in every picture here. // WHAT: the scale. WHY: one pixel is half a point, fine enough to see a box a pixel off
 const SCALE: f64 = 2.0; // WHAT: two pixels a point. WHY: the same everywhere so tolerances are in known units
@@ -28,7 +50,7 @@ struct Scratch(PathBuf); // WHAT: its path. WHY: removed when the test ends
 impl Scratch {
     // WHAT: a new folder. WHY: one per test.
     fn new(what: &str) -> Scratch {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0); // WHAT: the clock. WHY: a different folder every run
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()); // WHAT: the clock. WHY: a different folder every run
         let path = std::env::temp_dir().join(format!("hyperview-edittext-{what}-{n:x}")); // WHAT: the folder. WHY: one per test, in the temp folder
         std::fs::create_dir_all(&path).expect("a scratch folder"); // WHAT: makes it. WHY: fixtures go in it
         Scratch(path) // WHAT: hands it back. WHY: dropped at the end
@@ -107,7 +129,7 @@ struct Case {
 
 /// The words in a CID font with a ligature, as glyph codes, kerned by a TJ. // WHAT: the spec-book case. WHY: specs come in subset Type0 fonts with ligatures and TJ kerning
 fn cid_show(face: &ttf_parser::Face) -> String {
-    let gid = |c: char| face.glyph_index(c).map(|g| g.0).unwrap_or(0); // WHAT: a letter's glyph. WHY: Identity-H codes are glyph numbers here
+    let gid = |c: char| face.glyph_index(c).map_or(0, |g| g.0); // WHAT: a letter's glyph. WHY: Identity-H codes are glyph numbers here
     let fi = face.glyph_index('\u{FB01}').map(|g| g.0); // WHAT: the fi ligature, if the font has one. WHY: specs set "fi" as one glyph
     let mut out = String::from("["); // WHAT: a TJ array. WHY: kerned the way a typesetter writes it
     for (i, word) in ["SECTION", "05", "12", "00", "fireproofing"].iter().enumerate() { // WHAT: each word. WHY: kerned apart, no space glyphs, as many writers do
@@ -119,9 +141,9 @@ fn cid_show(face: &ttf_parser::Face) -> String {
         while let Some(c) = chars.next() { // WHAT: each letter. WHY: coded
             if c == 'f' && chars.peek() == Some(&'i') && fi.is_some() { // WHAT: an f then an i. WHY: set as the ligature
                 chars.next(); // WHAT: the i is in the ligature. WHY: one glyph for two letters
-                out.push_str(&format!("{:04X}", fi.unwrap_or(0))); // WHAT: the ligature's code. WHY: two bytes per glyph
+                let _ = write!(out, "{:04X}", fi.unwrap_or(0)); // WHAT: the ligature's code. WHY: two bytes per glyph
             } else {
-                out.push_str(&format!("{:04X}", gid(c))); // WHAT: the letter's code. WHY: two bytes per glyph
+                let _ = write!(out, "{:04X}", gid(c)); // WHAT: the letter's code. WHY: two bytes per glyph
             }
         }
         out.push('>'); // WHAT: the codes end. WHY: hex string
@@ -138,7 +160,7 @@ fn cases(face: &ttf_parser::Face) -> Vec<Case> {
     let mut cad = String::new(); // WHAT: CAD letters one object each. WHY: how many CAD writers set text
     for (i, c) in "W12X26 BEAM".chars().enumerate() { // WHAT: each letter. WHY: one text object each
         if c != ' ' { // WHAT: no object for the space. WHY: CAD skips it and just moves on
-            cad.push_str(&format!("BT /F2 10 Tf 1 0 0 1 {} 440 Tm ({c}) Tj ET\n", 50 + 6 * i)); // WHAT: one letter, placed. WHY: Courier 10 is 6 points a letter
+            let _ = writeln!(cad, "BT /F2 10 Tf 1 0 0 1 {} 440 Tm ({c}) Tj ET", 50 + 6 * i); // WHAT: one letter, placed. WHY: Courier 10 is 6 points a letter
         }
     }
     vec![ // WHAT: the cases. WHY: each a way real drawings carry lettering
@@ -180,12 +202,12 @@ fn sheet(cases: &[&Case], rotate: i32, crop: Option<[f64; 4]>, face_bytes: &[u8]
     }
     used.sort(); // WHAT: in glyph order. WHY: tidy, and duplicates fall together
     used.dedup(); // WHAT: each once. WHY: one entry each
-    let widths: String = used.iter().map(|(g, _)| format!("{g}[{}] ", (f64::from(face.glyph_hor_advance(ttf_parser::GlyphId(*g)).unwrap_or(500)) * 1000.0 / upem).round())).collect(); // WHAT: each glyph's width. WHY: the W array, so pdfium spaces them as the font does
+    let widths = used.iter().fold(String::new(), |mut all, (g, _)| { let _ = write!(all, "{g}[{}] ", (f64::from(face.glyph_hor_advance(ttf_parser::GlyphId(*g)).unwrap_or(500)) * 1000.0 / upem).round()); all }); // WHAT: each glyph's width. WHY: the W array, so pdfium spaces them as the font does
     let mut cmap = String::from("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Fixture def 1 begincodespacerange <0000> <FFFF> endcodespacerange\n"); // WHAT: the ToUnicode head. WHY: so the words can be read
-    cmap.push_str(&format!("{} beginbfchar\n", used.len())); // WHAT: how many entries. WHY: the syntax
+    let _ = writeln!(cmap, "{} beginbfchar", used.len()); // WHAT: how many entries. WHY: the syntax
     for (g, s) in &used { // WHAT: each glyph. WHY: what it reads as
-        let hex: String = s.encode_utf16().map(|u| format!("{u:04X}")).collect(); // WHAT: its reading in UTF-16. WHY: ToUnicode is UTF-16BE
-        cmap.push_str(&format!("<{g:04X}> <{hex}>\n")); // WHAT: one entry. WHY: the syntax
+        let hex = s.encode_utf16().fold(String::new(), |mut all, u| { let _ = write!(all, "{u:04X}"); all }); // WHAT: its reading in UTF-16. WHY: ToUnicode is UTF-16BE
+        let _ = writeln!(cmap, "<{g:04X}> <{hex}>"); // WHAT: one entry. WHY: the syntax
     }
     cmap.push_str("endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"); // WHAT: the close. WHY: the syntax
     let tounicode = pdf.stream("", cmap.as_bytes()); // WHAT: the ToUnicode stream. WHY: referred to by the font
@@ -201,7 +223,7 @@ fn sheet(cases: &[&Case], rotate: i32, crop: Option<[f64; 4]>, face_bytes: &[u8]
     let form1 = pdf.stream(&format!("/Type/XObject/Subtype/Form/BBox[0 0 300 40]/Resources<<{fonts}>>"), b"BT /F1 12 Tf 2 10 Td (INSIDE A FORM) Tj ET"); // WHAT: a form with text. WHY: a flattened stamp
     let form2 = pdf.stream(&format!("/Type/XObject/Subtype/Form/BBox[0 0 150 20]/Matrix[2 0 0 2 0 0]/Resources<<{fonts}>>"), b"BT /F1 6 Tf 1 5 Td (FORM MATRIX TWO) Tj ET"); // WHAT: a form scaled by its own matrix. WHY: both matrices apply
     let scan = pdf.stream("/Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8", &[0xCC]); // WHAT: a one-pixel grey picture. WHY: stands in for a scanned page, light enough not to count as ink
-    let content: String = cases.iter().map(|c| format!("{}\n", c.content)).collect(); // WHAT: the cases' drawing. WHY: the sheet's content
+    let content = cases.iter().fold(String::new(), |mut all, c| { let _ = writeln!(all, "{}", c.content); all }); // WHAT: the cases' drawing. WHY: the sheet's content
     let stream = pdf.stream("", content.as_bytes()); // WHAT: the content stream. WHY: the page draws it
     let crop = crop.map(|c| format!("/CropBox[{} {} {} {}]", c[0], c[1], c[2], c[3])).unwrap_or_default(); // WHAT: a crop box, if asked. WHY: a cropped sheet's origin isn't 0,0
     let page = pdf.add(&format!("<</Type/Page/Parent {} 0 R/MediaBox[0 0 792 612]{crop}/Rotate {rotate}/Resources<<{fonts}/XObject<</Fm1 {form1} 0 R/Fm2 {form2} 0 R/Im0 {scan} 0 R>>>>/Contents {stream} 0 R>>", pdf.bodies.len() + 2)); // WHAT: the page. WHY: one sheet
@@ -215,7 +237,7 @@ fn draw(path: &Path, scratch: &Scratch) -> image::RgbaImage {
     let frame = frame_of(path); // WHAT: the sheet's frame. WHY: its size as shown
     let (w, h) = frame.size(); // WHAT: its width and height as shown. WHY: the picture's size
     let png = scratch.0.join(format!("{}.png", path.file_stem().and_then(|s| s.to_str()).unwrap_or("sheet"))); // WHAT: where the picture goes. WHY: picture_of writes a file
-    hyperview::render::picture_of(library(), path, 0, (w * SCALE).round() as u32, (h * SCALE).round() as u32, &png).expect("the sheet draws"); // WHAT: draws it. WHY: through pdfium, as the window does
+    hyperview::render::picture_of(library(), path, 0, whole((w * SCALE).round()), whole((h * SCALE).round()), &png).expect("the sheet draws"); // WHAT: draws it. WHY: through pdfium, as the window does
     image::open(&png).expect("the picture opens").to_rgba8() // WHAT: its pixels. WHY: looked at below
 }
 
@@ -264,12 +286,12 @@ fn check(case: &Case, found: &[hyperview::textedit::Found], picture: &image::Rgb
     let mut wrong = Vec::new(); // WHAT: what failed. WHY: all of it reported, not just the first
     let Some(expect) = case.expect else { // WHAT: nothing should be offered. WHY: OCR and lines
         if !found.is_empty() { // WHAT: something was. WHY: a box round words nobody can see
-            wrong.push(format!("{}: offered {:?} for editing, which nobody sees as text", case.name, found.iter().map(|f| f.text()).collect::<Vec<_>>())); // WHAT: said. WHY: the failure
+            wrong.push(format!("{}: offered {:?} for editing, which nobody sees as text", case.name, found.iter().map(hyperview::textedit::Found::text).collect::<Vec<_>>())); // WHAT: said. WHY: the failure
         }
         return wrong; // WHAT: done. WHY: no box to measure
     };
     if found.len() != 1 { // WHAT: not one paragraph. WHY: missing text, or broken into pieces
-        wrong.push(format!("{}: {} paragraphs where one was expected: {:?}", case.name, found.len(), found.iter().map(|f| f.text()).collect::<Vec<_>>())); // WHAT: said. WHY: the failure
+        wrong.push(format!("{}: {} paragraphs where one was expected: {:?}", case.name, found.len(), found.iter().map(hyperview::textedit::Found::text).collect::<Vec<_>>())); // WHAT: said. WHY: the failure
         return wrong; // WHAT: done. WHY: nothing single to measure
     }
     let f = &found[0]; // WHAT: the one. WHY: measured
@@ -302,13 +324,13 @@ fn check(case: &Case, found: &[hyperview::textedit::Found], picture: &image::Rgb
 }
 
 /// Draws a straight line into a picture. // WHAT: a line, pixel by pixel. WHY: the boxes in the shots
-fn line(picture: &mut image::RgbaImage, a: [f64; 2], b: [f64; 2], colour: image::Rgba<u8>) {
-    let steps = ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil() as usize).max(1); // WHAT: one step a pixel. WHY: no gaps
+fn line(picture: &mut image::RgbaImage, from: [f64; 2], to: [f64; 2], colour: image::Rgba<u8>) {
+    let steps = usize::try_from(whole((to[0] - from[0]).abs().max((to[1] - from[1]).abs()).ceil())).unwrap_or(usize::MAX).max(1); // WHAT: one step a pixel. WHY: no gaps
     for i in 0..=steps { // WHAT: each step. WHY: along the line
-        let t = i as f64 / steps as f64; // WHAT: how far along. WHY: 0 to 1
-        let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t); // WHAT: the point. WHY: drawn
-        if x >= 0.0 && y >= 0.0 && (x as u32) < picture.width() && (y as u32) < picture.height() { // WHAT: on the picture. WHY: a box off the sheet isn't drawn off the end
-            picture.put_pixel(x as u32, y as u32, colour); // WHAT: the pixel. WHY: the line
+        let t = float(i) / float(steps); // WHAT: how far along. WHY: 0 to 1
+        let (x, y) = (from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t); // WHAT: the point. WHY: drawn
+        if x >= 0.0 && y >= 0.0 && whole(x) < picture.width() && whole(y) < picture.height() { // WHAT: on the picture. WHY: a box off the sheet isn't drawn off the end
+            picture.put_pixel(whole(x), whole(y), colour); // WHAT: the pixel. WHY: the line
         }
     }
 }
@@ -389,7 +411,7 @@ fn the_editor_types_over_the_words_where_they_are() {
         std::fs::write(&path, sheet(&refs, *rotate, *crop, bytes, &face)).expect("the fixture writes"); // WHAT: written. WHY: the same
         let (_, found) = hyperview::render::text_on_sheet(library(), &path, 0).expect("the sheet reads"); // WHAT: its paragraphs. WHY: each placed
         let frame = frame_of(&path); // WHAT: its frame. WHY: PDF space to the screen
-        let to_screen = |p: [f64; 2]| { let s = frame.to_sheet(p); egui::pos2(s[0] as f32 * zoom, s[1] as f32 * zoom) }; // WHAT: the screen at this zoom. WHY: as the window maps it, less its scroll
+        let to_screen = |p: [f64; 2]| { let s = frame.to_sheet(p); egui::pos2(hyperview::textedit::narrow(s[0]) * zoom, hyperview::textedit::narrow(s[1]) * zoom) }; // WHAT: the screen at this zoom. WHY: as the window maps it, less its scroll
         for f in &found { // WHAT: each paragraph. WHY: each placed
             let place = hyperview::textedit::placement(f, &to_screen, &|j| ctx.fonts(|fonts| fonts.layout_job(j))); // WHAT: where the editor goes. WHY: checked
             let turned = { let a = to_screen(f.to_page(f.left, f.top)); let b = to_screen(f.to_page(f.left + 10.0, f.top)); (b - a).normalized().x < 0.999 }; // WHAT: not level on the screen. WHY: those go beside
@@ -417,7 +439,7 @@ fn the_editor_types_over_the_words_where_they_are() {
                 let Some(first) = row.row.glyphs.first() else { continue }; // WHAT: its first letter. WHY: where it starts
                 let baseline = place.at.y + row.pos.y + first.pos.y; // WHAT: its baseline on the screen. WHY: compared
                 let start = place.at.x + row.pos.x + first.pos.x; // WHAT: where it starts on the screen. WHY: compared
-                let want = to_screen(f.to_page(f.ends[i][0], f.top - f.spacing * i as f64)); // WHAT: where the sheet's line starts. WHY: the truth
+                let want = to_screen(f.to_page(f.ends[i][0], f.top - f.spacing * float(i))); // WHAT: where the sheet's line starts. WHY: the truth
                 if (baseline - want.y).abs() > 1.0 { // WHAT: baselines a pixel or more apart. WHY: the bar
                     wrong.push(format!("[{sheet_name}] {:?} line {i}: baseline {baseline:.1}, sheet {:.1}", f.text(), want.y)); // WHAT: said. WHY: the failure
                 }
@@ -515,10 +537,10 @@ fn a_ruled_schedule_is_read_cell_by_cell() {
     let mut content = String::from("q 0.5 w 0 G\n"); // WHAT: thin black rules. WHY: as plotted
     let rows = [("SHEET", "TITLE"), ("S-001", "GENERAL NOTES"), ("S-101", "FOUNDATION PLAN"), ("S-201", "FRAMING PLAN")]; // WHAT: a header and three rows. WHY: a sheet index
     for (i, (a, b)) in rows.iter().enumerate() { // WHAT: each row. WHY: boxed and lettered
-        let top = 500.0 - 12.0 * i as f64; // WHAT: the row's top. WHY: 12 points a row
-        content.push_str(&format!("100 {} 50 12 re S 150 {} 150 12 re S\n", top - 12.0, top - 12.0)); // WHAT: the row's two cells boxed. WHY: how CAD draws a table
+        let top = 500.0 - 12.0 * float(i); // WHAT: the row's top. WHY: 12 points a row
+        let _ = writeln!(content, "100 {} 50 12 re S 150 {} 150 12 re S", top - 12.0, top - 12.0); // WHAT: the row's two cells boxed. WHY: how CAD draws a table
         let font = if i == 0 { "/F2" } else { "/F1" }; // WHAT: the header in another font. WHY: headers differ
-        content.push_str(&format!("BT {font} 7 Tf 1 0 0 1 103 {} Tm ({a}) Tj ET BT {font} 7 Tf 1 0 0 1 153 {} Tm ({b}) Tj ET\n", top - 9.0, top - 9.0)); // WHAT: the two cells' words. WHY: on one baseline
+        let _ = writeln!(content, "BT {font} 7 Tf 1 0 0 1 103 {} Tm ({a}) Tj ET BT {font} 7 Tf 1 0 0 1 153 {} Tm ({b}) Tj ET", top - 9.0, top - 9.0); // WHAT: the two cells' words. WHY: on one baseline
     }
     content.push('Q'); // WHAT: done. WHY: the state put back
     let case = Case { name: "schedule", content, expect: None }; // WHAT: the schedule. WHY: drawn by sheet()
@@ -526,7 +548,7 @@ fn a_ruled_schedule_is_read_cell_by_cell() {
         let path = scratch.0.join(format!("table-{sheet_name}.pdf")); // WHAT: the fixture. WHY: one each
         std::fs::write(&path, sheet(&[&case], *rotate, *crop, bytes, &face)).expect("the fixture writes"); // WHAT: written. WHY: pdfium reads files
         let (_, found) = hyperview::render::text_on_sheet(library(), &path, 0).expect("the sheet reads"); // WHAT: its paragraphs. WHY: counted
-        let texts: Vec<String> = found.iter().map(|f| f.text()).collect(); // WHAT: what each says. WHY: shown on failure
+        let texts: Vec<String> = found.iter().map(hyperview::textedit::Found::text).collect(); // WHAT: what each says. WHY: shown on failure
         assert_eq!(found.len(), 8, "[{sheet_name}] {texts:?}"); // WHAT: one a cell. WHY: a cell is what somebody changes
         assert!(texts.iter().any(|t| t == "FOUNDATION PLAN"), "[{sheet_name}] {texts:?}"); // WHAT: a cell alone. WHY: the same
     }
@@ -539,17 +561,17 @@ fn a_ruled_schedule_is_read_cell_by_cell() {
 /// A name table naming a font: family, style, full name and PostScript name, in Windows Unicode. // WHAT: a font's names, written fresh. WHY: the fixtures' fonts pose as Arial and Liberation Sans
 fn name_table(family: &str, postscript: &str) -> Vec<u8> {
     let names: [(u16, &str); 4] = [(1, family), (2, "Regular"), (4, family), (6, postscript)]; // WHAT: family, style, full name, PostScript name. WHY: what the font shelf reads
-    let strings: Vec<Vec<u8>> = names.iter().map(|(_, s)| s.encode_utf16().flat_map(|u| u.to_be_bytes()).collect()).collect(); // WHAT: each in UTF-16BE. WHY: Windows Unicode names are
+    let strings: Vec<Vec<u8>> = names.iter().map(|(_, s)| s.encode_utf16().flat_map(u16::to_be_bytes).collect()).collect(); // WHAT: each in UTF-16BE. WHY: Windows Unicode names are
     let mut out = Vec::new(); // WHAT: the table. WHY: filled below
     out.extend_from_slice(&0u16.to_be_bytes()); // WHAT: format 0. WHY: the plain one
-    out.extend_from_slice(&(names.len() as u16).to_be_bytes()); // WHAT: how many names. WHY: the header
-    out.extend_from_slice(&(6 + 12 * names.len() as u16).to_be_bytes()); // WHAT: where the strings start. WHY: after the records
+    out.extend_from_slice(&short(names.len()).to_be_bytes()); // WHAT: how many names. WHY: the header
+    out.extend_from_slice(&(6 + 12 * short(names.len())).to_be_bytes()); // WHAT: where the strings start. WHY: after the records
     let mut offset = 0u16; // WHAT: where each string starts. WHY: its record says
     for ((id, _), bytes) in names.iter().zip(&strings) { // WHAT: each name. WHY: one record each
-        for v in [3u16, 1, 0x0409, *id, bytes.len() as u16, offset] { // WHAT: Windows, Unicode, US English, its number, length, offset. WHY: the record
+        for v in [3u16, 1, 0x0409, *id, short(bytes.len()), offset] { // WHAT: Windows, Unicode, US English, its number, length, offset. WHY: the record
             out.extend_from_slice(&v.to_be_bytes()); // WHAT: written. WHY: the same
         }
-        offset += bytes.len() as u16; // WHAT: the next one's start. WHY: they follow each other
+        offset += short(bytes.len()); // WHAT: the next one's start. WHY: they follow each other
     }
     for bytes in &strings { // WHAT: the strings. WHY: after the records
         out.extend_from_slice(bytes); // WHAT: written. WHY: the same
@@ -584,17 +606,17 @@ fn rebuilt_font(base: &[u8], family: &str, postscript: &str, fs_type: u16, keep:
         let glyf = tables[find(&tables, b"glyf")].1.clone(); // WHAT: the old outlines. WHY: the kept ones copied
         let (mut new_glyf, mut new_loca) = (Vec::new(), Vec::new()); // WHAT: the cut-down tables. WHY: built below
         for g in 0..glyphs { // WHAT: every glyph number. WHY: numbers stay, outlines go
-            new_loca.extend_from_slice(&(new_glyf.len() as u32).to_be_bytes()); // WHAT: where it starts now. WHY: long loca
-            if kept.contains(&(g as u16)) { // WHAT: a kept one. WHY: its outline copied
+            new_loca.extend_from_slice(&wide(new_glyf.len()).to_be_bytes()); // WHAT: where it starts now. WHY: long loca
+            if kept.contains(&short(g)) { // WHAT: a kept one. WHY: its outline copied
                 let outline = &glyf[at(g)..at(g + 1)]; // WHAT: its outline. WHY: copied
-                assert!(outline.len() < 2 || be16(outline, 0) as i16 >= 0, "glyph {g} is built from others; pick simple letters"); // WHAT: a simple glyph. WHY: a composite one would need its parts kept
+                assert!(outline.len() < 2 || be16(outline, 0) < 0x8000, "glyph {g} is built from others; pick simple letters"); // WHAT: a simple glyph. WHY: a composite one would need its parts kept
                 new_glyf.extend_from_slice(outline); // WHAT: copied. WHY: kept
                 while new_glyf.len() % 4 != 0 { // WHAT: to four bytes. WHY: tidy alignment
                     new_glyf.push(0); // WHAT: padding. WHY: the same
                 }
             }
         }
-        new_loca.extend_from_slice(&(new_glyf.len() as u32).to_be_bytes()); // WHAT: the end. WHY: loca has one more entry than glyphs
+        new_loca.extend_from_slice(&wide(new_glyf.len()).to_be_bytes()); // WHAT: the end. WHY: loca has one more entry than glyphs
         let gi = find(&tables, b"glyf"); // WHAT: the outlines. WHY: replaced
         tables[gi].1 = new_glyf; // WHAT: only the kept ones. WHY: cut down
         let li = find(&tables, b"loca"); // WHAT: the index. WHY: replaced
@@ -607,8 +629,8 @@ fn rebuilt_font(base: &[u8], family: &str, postscript: &str, fs_type: u16, keep:
     for (tag, bytes) in &tables { // WHAT: each table. WHY: an entry each
         out.extend_from_slice(tag); // WHAT: its tag. WHY: the entry
         out.extend_from_slice(&0u32.to_be_bytes()); // WHAT: no checksum. WHY: nothing reading fixtures checks it
-        out.extend_from_slice(&(offset as u32).to_be_bytes()); // WHAT: where it is. WHY: the entry
-        out.extend_from_slice(&(bytes.len() as u32).to_be_bytes()); // WHAT: how long. WHY: the entry
+        out.extend_from_slice(&wide(offset).to_be_bytes()); // WHAT: where it is. WHY: the entry
+        out.extend_from_slice(&wide(bytes.len()).to_be_bytes()); // WHAT: how long. WHY: the entry
         body.extend_from_slice(bytes); // WHAT: its bytes. WHY: written after
         while body.len() % 4 != 0 { // WHAT: to four bytes. WHY: tables start on four
             body.push(0); // WHAT: padding. WHY: the same
@@ -622,7 +644,7 @@ fn rebuilt_font(base: &[u8], family: &str, postscript: &str, fs_type: u16, keep:
 /// The letters the fixture drawing's cut-down font has. // WHAT: what the subset can set. WHY: anything else typed needs a whole font
 const SUBSET: &str = "BEAM 12"; // WHAT: two notes' letters. WHY: short and simple glyphs
 
-/// A sheet with two notes, "BEAM 1" and "BEAM 2", in a cut-down TrueType font named ABCDEF+ArialMT, the way AutoCAD and Revit plot Arial. // WHAT: the subset fixture. WHY: the drawings people edit
+/// A sheet with two notes, "BEAM 1" and "BEAM 2", in a cut-down TrueType font named `ABCDEF+ArialMT`, the way `AutoCAD` and Revit plot Arial. // WHAT: the subset fixture. WHY: the drawings people edit
 fn subset_sheet(rotate: i32, crop: Option<[f64; 4]>) -> (Vec<u8>, usize) {
     let base = epaint_default_fonts::UBUNTU_LIGHT; // WHAT: a real TrueType font. WHY: posing as Arial, cut down
     let face = ttf_parser::Face::parse(base, 0).expect("the font parses"); // WHAT: read. WHY: widths
@@ -664,7 +686,7 @@ fn whole_font_size() -> usize {
 /// One note on the subset sheet rewritten with the given fonts: the new file, what was said, the note as read before and after. // WHAT: one edit. WHY: every font test does it
 fn edit_note(scratch: &Scratch, path: &Path, which: &str, text: &str, align: Option<hyperview::textedit::Align>, fonts: Vec<PathBuf>) -> Result<(PathBuf, String, hyperview::textedit::Found, hyperview::textedit::Found), String> {
     let (_, found) = hyperview::render::text_on_sheet(library(), path, 0).expect("the sheet reads"); // WHAT: its paragraphs. WHY: one is rewritten
-    let before = found.iter().find(|f| f.text() == which).unwrap_or_else(|| panic!("{which:?} among {:?}", found.iter().map(|f| f.text()).collect::<Vec<_>>())).clone(); // WHAT: the note. WHY: rewritten
+    let before = found.iter().find(|f| f.text() == which).unwrap_or_else(|| panic!("{which:?} among {:?}", found.iter().map(hyperview::textedit::Found::text).collect::<Vec<_>>())).clone(); // WHAT: the note. WHY: rewritten
     let mut rewrite = hyperview::textedit::Rewrite::of(&before); // WHAT: as it is. WHY: changed below
     rewrite.text = text.into(); // WHAT: the new words. WHY: typed
     if let Some(a) = align { // WHAT: an alignment asked for. WHY: the right-aligned case
@@ -674,7 +696,7 @@ fn edit_note(scratch: &Scratch, path: &Path, which: &str, text: &str, align: Opt
     let out = scratch.0.join(format!("{}-{}.pdf", path.file_stem().and_then(|s| s.to_str()).unwrap_or("out"), letters(text))); // WHAT: where the result goes. WHY: read back
     std::fs::write(&out, bytes).expect("written"); // WHAT: saved. WHY: read back by pdfium
     let (_, again) = hyperview::render::text_on_sheet(library(), &out, 0).expect("reads again"); // WHAT: its paragraphs now. WHY: the new note found
-    let after = again.iter().find(|f| f.text() == text).unwrap_or_else(|| panic!("{text:?} among {:?}", again.iter().map(|f| f.text()).collect::<Vec<_>>())).clone(); // WHAT: the new note. WHY: checked
+    let after = again.iter().find(|f| f.text() == text).unwrap_or_else(|| panic!("{text:?} among {:?}", again.iter().map(hyperview::textedit::Found::text).collect::<Vec<_>>())).clone(); // WHAT: the new note. WHY: checked
     Ok((out, said, before, after)) // WHAT: all of it. WHY: the test checks what it needs
 }
 
@@ -707,14 +729,14 @@ fn a_letter_the_subset_lacks_is_typed_in_the_same_family() {
 }
 
 /// Paints a paragraph's box white, so another paragraph's ink can be measured alone. // WHAT: a mask. WHY: the subset sheet has two notes
-fn mask(mut picture: image::RgbaImage, frame: &annot::Frame, f: &hyperview::textedit::Found) -> image::RgbaImage {
-    let e = box_extent(f); // WHAT: its box along and up. WHY: everything in it, and a little round it, is painted out
-    let (w, h) = (picture.width(), picture.height()); // WHAT: the picture's size. WHY: every pixel looked at
-    for y in 0..h { // WHAT: each row. WHY: every pixel
-        for x in 0..w { // WHAT: each pixel. WHY: the same
+fn mask(mut picture: image::RgbaImage, frame: &annot::Frame, found: &hyperview::textedit::Found) -> image::RgbaImage {
+    let extent = box_extent(found); // WHAT: its box along and up. WHY: everything in it, and a little round it, is painted out
+    let (width, height) = (picture.width(), picture.height()); // WHAT: the picture's size. WHY: every pixel looked at
+    for y in 0..height { // WHAT: each row. WHY: every pixel
+        for x in 0..width { // WHAT: each pixel. WHY: the same
             let at = frame.to_pdf([(f64::from(x) + 0.5) / SCALE, (f64::from(y) + 0.5) / SCALE]); // WHAT: in PDF space. WHY: the box is
-            let (a, u) = (at[0] * f.along[0] + at[1] * f.along[1], at[0] * f.up[0] + at[1] * f.up[1]); // WHAT: along and up. WHY: its own space
-            if a > e[0] - 3.0 && a < e[1] + 3.0 && u > e[2] - 3.0 && u < e[3] + 3.0 { // WHAT: in or near it. WHY: anti-aliasing round the edge
+            let (along, up) = (at[0] * found.along[0] + at[1] * found.along[1], at[0] * found.up[0] + at[1] * found.up[1]); // WHAT: along and up. WHY: its own space
+            if along > extent[0] - 3.0 && along < extent[1] + 3.0 && up > extent[2] - 3.0 && up < extent[3] + 3.0 { // WHAT: in or near it. WHY: anti-aliasing round the edge
                 picture.put_pixel(x, y, image::Rgba([255, 255, 255, 255])); // WHAT: white. WHY: not ink
             }
         }
@@ -757,7 +779,7 @@ fn letters_the_subset_has_keep_its_own_glyphs() {
     let (out, said, before, after) = edit_note(&scratch, &path, "BEAM 1", "MAE 21", None, vec![fonts]).expect("rewritten"); // WHAT: only letters it has. WHY: the case
     assert!(!said.contains("Typed in"), "{said}"); // WHAT: no notice. WHY: nothing was substituted
     assert_eq!(after.font, before.font, "its own font was replaced"); // WHAT: the same font. WHY: its glyphs kept
-    let grew = std::fs::metadata(&out).expect("the result").len() as usize - file.len(); // WHAT: how much the file grew. WHY: a whole font would add its size
+    let grew = usize::try_from(std::fs::metadata(&out).expect("the result").len()).expect("a small file") - file.len(); // WHAT: how much the file grew. WHY: a whole font would add its size
     assert!(grew < whole_font_size() / 2, "grew by {grew} bytes: a whole font went in"); // WHAT: no font added. WHY: the same
 }
 
@@ -778,7 +800,7 @@ fn a_font_that_forbids_embedding_is_not_embedded() {
     let (out, said, _, after) = edit_note(&scratch, &path, "BEAM 1", "BEAM 1X", None, vec![fonts]).expect("rewritten"); // WHAT: the same edit. WHY: the case
     assert!(after.font.to_lowercase().contains("helvetica"), "set in {}", after.font); // WHAT: Helvetica. WHY: nothing permitted fits
     assert!(said.contains("The licences of Arial and Liberation Sans don't allow them to be saved inside a drawing"), "{said}"); // WHAT: told. WHY: the same
-    let grew = std::fs::metadata(&out).expect("the result").len() as usize - file.len(); // WHAT: how much the file grew. WHY: an embedded font would add its size
+    let grew = usize::try_from(std::fs::metadata(&out).expect("the result").len()).expect("a small file") - file.len(); // WHAT: how much the file grew. WHY: an embedded font would add its size
     assert!(grew < whole_font_size() / 2, "grew by {grew} bytes: a restricted font went in"); // WHAT: no font added. WHY: the rule
     assert_eq!(whole_fonts_named(&out, "arial") + whole_fonts_named(&out, "liberation"), 0, "a font that forbids embedding is in the sheet"); // WHAT: neither is named by the sheet. WHY: the same rule, read from the file
 }

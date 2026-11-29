@@ -5,6 +5,7 @@
 //! thread never blocks on it — it posts what it wants drawn and keeps painting
 //! whatever it already has.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -808,6 +809,10 @@ pub fn pages_in(library: Option<PathBuf>, path: &std::path::Path) -> Result<usiz
 }
 
 /// The pieces of text and the paragraphs the Edit Text tool reads off one sheet, without the window. // WHAT: the tool's reading of a sheet, from outside. WHY: the alignment tests check its boxes against the sheet as pdfium draws it
+///
+/// # Errors
+///
+/// A sentence saying why, when the file cannot be opened or the sheet cannot be read.
 pub fn text_on_sheet( // WHAT: what Edit Text sees on a sheet. WHY: the tests and the probe call it without a window
     library: Option<PathBuf>, // WHAT: where pdfium is. WHY: the same engine the window uses
     path: &std::path::Path, // WHAT: the drawing. WHY: read fresh from disk, as the tool does
@@ -816,7 +821,11 @@ pub fn text_on_sheet( // WHAT: what Edit Text sees on a sheet. WHY: the tests an
     let path = path.to_path_buf(); // WHAT: an owned copy. WHY: sent to the pdfium thread
     with_engine(library, move |engine| { // WHAT: on the one pdfium thread. WHY: pdfium lives there only
         let one = engine.open_alone(&path)?; // WHAT: the file, on its own. WHY: the tool reads it the same way
-        let handle = unsafe { engine.bindings.FPDF_LoadPage(one.doc, page as i32) }; // WHAT: the sheet. WHY: its objects are read
+        let Ok(index) = i32::try_from(page) else { // WHAT: a sheet number pdfium can take. WHY: a number too big for it names no sheet
+            engine.close_alone(one); // WHAT: lets the file go. WHY: nothing leaks
+            return Err("that sheet could not be read".into()); // WHAT: why. WHY: the caller says it
+        };
+        let handle = unsafe { engine.bindings.FPDF_LoadPage(one.doc, index) }; // WHAT: the sheet. WHY: its objects are read
         if handle.is_null() { // WHAT: no such sheet. WHY: said, not crashed on
             engine.close_alone(one); // WHAT: lets the file go. WHY: nothing leaks
             return Err("that sheet could not be read".into()); // WHAT: why. WHY: the caller says it
@@ -831,6 +840,10 @@ pub fn text_on_sheet( // WHAT: what Edit Text sees on a sheet. WHY: the tests an
 }
 
 /// Writes a changed paragraph into a sheet, without the window: the whole file as it would become, and what the window would say. Nothing is written to disk. // WHAT: Edit Text's write, from outside. WHY: the tests prove the written words land where the old ones were, and that held words are refused
+///
+/// # Errors
+///
+/// A sentence saying why, when the file cannot be opened or the sheet read, or the paragraph cannot be written back.
 pub fn rewrite_on_sheet( // WHAT: the rewrite. WHY: the same code the window's worker runs
     library: Option<PathBuf>, // WHAT: where pdfium is. WHY: the same engine
     path: &std::path::Path, // WHAT: the drawing. WHY: read fresh
@@ -843,6 +856,10 @@ pub fn rewrite_on_sheet( // WHAT: the rewrite. WHY: the same code the window's w
 }
 
 /// The same write, with the whole fonts taken from these folders instead of the computer's. Nothing is written to disk. // WHAT: Edit Text's write with given fonts. WHY: the tests prove a missing letter keeps its family without depending on what the build machine has installed
+///
+/// # Errors
+///
+/// A sentence saying why, when the file cannot be opened or the sheet read, or the paragraph cannot be written back.
 pub fn rewrite_on_sheet_with_fonts( // WHAT: the rewrite. WHY: the same code, other fonts
     library: Option<PathBuf>, // WHAT: where pdfium is. WHY: the same engine
     path: &std::path::Path, // WHAT: the drawing. WHY: read fresh
@@ -6969,7 +6986,7 @@ const OBJECT_IMAGE: u32 = 3; // WHAT: FPDF_PAGEOBJ_IMAGE. WHY: as pdfium numbers
 /// A point through the forms above it, or as it is on the sheet itself. // WHAT: form space to the sheet. WHY: every corner found inside a form
 fn place(outer: Option<[f64; 6]>, p: [f64; 2]) -> [f64; 2] {
     match outer { // WHAT: inside a form or not. WHY: only a form's points are moved
-        Some([a, b, c, d, e, f]) => [p[0] * a + p[1] * c + e, p[0] * b + p[1] * d + f], // WHAT: through the matrix. WHY: PDF's row-vector convention
+        Some([xx, xy, yx, yy, tx, ty]) => [p[0] * xx + p[1] * yx + tx, p[0] * xy + p[1] * yy + ty], // WHAT: through the matrix. WHY: PDF's row-vector convention
         None => p, // WHAT: as it is. WHY: already on the sheet
     }
 }
@@ -7009,6 +7026,77 @@ impl Engine {
         (out, rules) // WHAT: the pieces and the rules. WHY: grouped by the caller
     }
 
+    /// An object's matrix as numbers: a, b, c, d, e, f. // WHAT: what pdfium says about where an object sits. WHY: read the same way for forms, paths and text
+    fn matrix_of(&self, object: FPDF_PAGEOBJECT) -> [f64; 6] {
+        let mut matrix = FS_MATRIX { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }; // WHAT: room for its matrix, starting as the identity. WHY: pdfium fills it
+        unsafe { self.bindings.FPDFPageObj_GetMatrix(object, &raw mut matrix) }; // WHAT: the matrix with the CTM at its Do. WHY: its insides are drawn through it
+        [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].map(f64::from) // WHAT: as numbers. WHY: composed with the forms above
+    }
+
+    /// An object's square bounds (left, bottom, right, top) and whether pdfium gave them. // WHAT: the box round an object. WHY: pictures are compared with words by it, and text falls back to it
+    fn bounds_of(&self, object: FPDF_PAGEOBJECT) -> ([f32; 4], bool) {
+        let (mut left, mut bottom, mut right, mut top) = (0f32, 0f32, 0f32, 0f32); // WHAT: room for its bounds. WHY: pdfium fills them
+        let given = self.bindings.is_true(unsafe { self.bindings.FPDFPageObj_GetBounds(object, &raw mut left, &raw mut bottom, &raw mut right, &raw mut top) }); // WHAT: its bounds, and whether they were given. WHY: nothing is known of an object without them
+        ([left, bottom, right, top], given) // WHAT: both. WHY: the caller decides what no answer means
+    }
+
+    /// A path's straight lines, on the sheet, added to the list. // WHAT: reads the rules of a path. WHY: its straight pieces may rule a table
+    fn path_rules(&self, object: FPDF_PAGEOBJECT, outer: Option<[f64; 6]>, rules: &mut Vec<crate::textedit::Rule>) {
+        let b = &self.bindings; // WHAT: pdfium. WHY: every call below
+        let own = self.matrix_of(object); // WHAT: the path's matrix with the CTM, as numbers. WHY: its points are in its own space
+        let whole = match outer { Some(o) => then(own, o), None => own }; // WHAT: to the sheet. WHY: through any forms
+        let point = |x: f32, y: f32| place(Some(whole), [f64::from(x), f64::from(y)]); // WHAT: a path point on the sheet. WHY: rules are compared with text there
+        let count = unsafe { b.FPDFPath_CountSegments(object) }.max(0); // WHAT: how many segments. WHY: each looked at
+        let (mut start, mut pen): (Option<[f64; 2]>, Option<[f64; 2]>) = (None, None); // WHAT: the subpath's start and the pen. WHY: lines run from the pen, a close back to the start
+        for i in 0..count { // WHAT: each segment. WHY: straight ones are rules
+            let segment = unsafe { b.FPDFPath_GetPathSegment(object, i) }; // WHAT: the segment. WHY: read
+            if segment.is_null() { // WHAT: nothing. WHY: skipped
+                continue; // WHAT: next. WHY: the same
+            }
+            let (mut x, mut y) = (0f32, 0f32); // WHAT: room for its point. WHY: pdfium fills it
+            unsafe { b.FPDFPathSegment_GetPoint(segment, &raw mut x, &raw mut y) }; // WHAT: its point. WHY: where it goes
+            let here = point(x, y); // WHAT: on the sheet. WHY: compared
+            match u32::try_from(unsafe { b.FPDFPathSegment_GetType(segment) }).unwrap_or(u32::MAX) { // WHAT: what kind of segment, a negative answer matching none. WHY: only straight ones are rules
+                SEGMENT_MOVETO => start = Some(here), // WHAT: a new subpath. WHY: a close returns here
+                SEGMENT_LINETO => { if let Some(from) = pen { rules.push([from, here]); } } // WHAT: a straight line. WHY: may rule a table
+                _ => {} // WHAT: a curve. WHY: curves don't rule tables
+            }
+            pen = Some(here); // WHAT: the pen moves. WHY: the next line starts here
+            if unsafe { b.FPDFPathSegment_GetClose(segment) } != 0 { // WHAT: closed back. WHY: a rectangle's last side
+                if let (Some(from), Some(first)) = (pen, start) { rules.push([from, first]); } // WHAT: the closing side. WHY: a cell's border
+                pen = start; // WHAT: the pen is back at the start. WHY: as PDF closes
+            }
+        }
+    }
+
+    /// The words of a text object, without the terminator, or None when it has none. // WHAT: reads a text object's words. WHY: what the piece says
+    fn text_of(&self, object: FPDF_PAGEOBJECT, words: FPDF_TEXTPAGE) -> Option<String> {
+        let b = &self.bindings; // WHAT: pdfium. WHY: every call below
+        let bytes = unsafe { b.FPDFTextObj_GetText(object, words, std::ptr::null_mut(), 0) }; // WHAT: how long its words are. WHY: the buffer's size
+        let length = usize::try_from(bytes).unwrap_or(0); // WHAT: as a size, nothing when it can't be one. WHY: a length that doesn't fit has no buffer to fill
+        if length < 2 { // WHAT: no words. WHY: nothing to edit
+            return None; // WHAT: none. WHY: the same
+        }
+        let mut buffer = vec![0u16; length / 2]; // WHAT: room for them. WHY: UTF-16
+        unsafe { b.FPDFTextObj_GetText(object, words, buffer.as_mut_ptr().cast(), bytes as _) }; // WHAT: the words. WHY: what the piece says
+        while buffer.last() == Some(&0) { // WHAT: the terminator. WHY: not a letter
+            buffer.pop(); // WHAT: dropped. WHY: the same
+        }
+        Some(String::from_utf16_lossy(&buffer)) // WHAT: as a string. WHY: compared and shown
+    }
+
+    /// A font's base name. // WHAT: reads a font's name. WHY: shown and matched
+    fn font_name(&self, font: FPDF_FONT) -> String {
+        let b = &self.bindings; // WHAT: pdfium. WHY: every call below
+        let length = unsafe { b.FPDFFont_GetBaseFontName(font, std::ptr::null_mut(), 0) }; // WHAT: the name's length. WHY: the buffer's size
+        let mut buffer = vec![0u8; length.max(1)]; // WHAT: room for it. WHY: pdfium fills it
+        unsafe { b.FPDFFont_GetBaseFontName(font, buffer.as_mut_ptr().cast(), length) }; // WHAT: the name. WHY: shown and matched
+        while buffer.last() == Some(&0) { // WHAT: the terminator. WHY: not part of the name
+            buffer.pop(); // WHAT: dropped. WHY: the same
+        }
+        String::from_utf8_lossy(&buffer).to_string() // WHAT: as a string. WHY: kept
+    }
+
     /// One list of objects, and the insides of every form among them. // WHAT: the walk. WHY: a form's words are drawn through the form's matrix and the CTM at its Do
     #[allow(clippy::too_many_arguments)] // WHAT: eight things carried down. WHY: a recursion; bundling them in a struct only moves the same list
     fn walk(
@@ -7028,52 +7116,24 @@ impl Engine {
             if object.is_null() { // WHAT: nothing there. WHY: skipped
                 continue; // WHAT: next. WHY: the same
             }
-            let kind = unsafe { b.FPDFPageObj_GetType(object) } as u32; // WHAT: what it is. WHY: text, a picture or a form are each handled
+            let kind = u32::try_from(unsafe { b.FPDFPageObj_GetType(object) }).unwrap_or(u32::MAX); // WHAT: what it is, a negative answer matching no kind. WHY: text, a picture or a form are each handled
             if kind == OBJECT_FORM && depth < 8 { // WHAT: a form, not absurdly deep. WHY: its insides hold words too
-                let mut m = FS_MATRIX { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }; // WHAT: room for its matrix. WHY: pdfium fills it
-                unsafe { b.FPDFPageObj_GetMatrix(object, &mut m) }; // WHAT: the form's matrix with the CTM at its Do. WHY: its insides are drawn through it
-                let own = [m.a as f64, m.b as f64, m.c as f64, m.d as f64, m.e as f64, m.f as f64]; // WHAT: as numbers. WHY: composed below
-                let chain = match outer { Some(o) => then(own, o), None => own }; // WHAT: this form inside the ones above. WHY: a form in a form is common in Bluebeam-saved sets
-                let n = unsafe { b.FPDFFormObj_CountObjects(object) }.max(0); // WHAT: how many objects inside. WHY: each walked
-                let inner: Vec<FPDF_PAGEOBJECT> = (0..n as u64).map(|i| unsafe { b.FPDFFormObj_GetObject(object, i as _) }).collect(); // WHAT: the objects inside. WHY: walked
+                let chain = match outer { Some(o) => then(self.matrix_of(object), o), None => self.matrix_of(object) }; // WHAT: this form inside the ones above. WHY: a form in a form is common in Bluebeam-saved sets
+                let inside_count = unsafe { b.FPDFFormObj_CountObjects(object) }.max(0); // WHAT: how many objects inside. WHY: each walked
+                let inner: Vec<FPDF_PAGEOBJECT> = (0..u64::try_from(inside_count).unwrap_or(0)).map(|i| unsafe { b.FPDFFormObj_GetObject(object, i as _) }).collect(); // WHAT: the objects inside. WHY: walked
                 self.walk(&inner, Some(chain), words, order, out, covers, rules, depth + 1); // WHAT: walked. WHY: their words found
                 continue; // WHAT: next. WHY: done with the form
             }
             if kind == OBJECT_IMAGE { // WHAT: a picture. WHY: it may lie over words
-                let (mut l, mut bo, mut r, mut t) = (0f32, 0f32, 0f32, 0f32); // WHAT: room for its bounds. WHY: pdfium fills them
-                if b.is_true(unsafe { b.FPDFPageObj_GetBounds(object, &mut l, &mut bo, &mut r, &mut t) }) { // WHAT: its bounds. WHY: where it covers
-                    let corners = [[l, bo], [r, bo], [r, t], [l, t]].map(|p| place(outer, [p[0] as f64, p[1] as f64])); // WHAT: its corners on the sheet. WHY: a form's picture is in the form's space
+                let ([left, bottom, right, top], found) = self.bounds_of(object); // WHAT: its bounds. WHY: where it covers
+                if found { // WHAT: pdfium gave them. WHY: otherwise nothing is known of where it lies
+                    let corners = [[left, bottom], [right, bottom], [right, top], [left, top]].map(|p| place(outer, [f64::from(p[0]), f64::from(p[1])])); // WHAT: its corners on the sheet. WHY: a form's picture is in the form's space
                     covers.push((*order, aabb(&corners))); // WHAT: kept. WHY: compared with the words later
                 }
                 continue; // WHAT: next. WHY: a picture has no words
             }
             if kind == OBJECT_PATH && rules.len() < MOST_RULES { // WHAT: a path, while there is room. WHY: its straight pieces may rule a table
-                let mut m = FS_MATRIX { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }; // WHAT: room for its matrix. WHY: pdfium fills it
-                unsafe { b.FPDFPageObj_GetMatrix(object, &mut m) }; // WHAT: the path's matrix with the CTM. WHY: its points are in its own space
-                let own = [m.a as f64, m.b as f64, m.c as f64, m.d as f64, m.e as f64, m.f as f64]; // WHAT: as numbers. WHY: composed
-                let whole = match outer { Some(o) => then(own, o), None => own }; // WHAT: to the sheet. WHY: through any forms
-                let point = |x: f32, y: f32| place(Some(whole), [x as f64, y as f64]); // WHAT: a path point on the sheet. WHY: rules are compared with text there
-                let n = unsafe { b.FPDFPath_CountSegments(object) }.max(0); // WHAT: how many segments. WHY: each looked at
-                let (mut start, mut at): (Option<[f64; 2]>, Option<[f64; 2]>) = (None, None); // WHAT: the subpath's start and the pen. WHY: lines run from the pen, a close back to the start
-                for i in 0..n { // WHAT: each segment. WHY: straight ones are rules
-                    let segment = unsafe { b.FPDFPath_GetPathSegment(object, i) }; // WHAT: the segment. WHY: read
-                    if segment.is_null() { // WHAT: nothing. WHY: skipped
-                        continue; // WHAT: next. WHY: the same
-                    }
-                    let (mut x, mut y) = (0f32, 0f32); // WHAT: room for its point. WHY: pdfium fills it
-                    unsafe { b.FPDFPathSegment_GetPoint(segment, &mut x, &mut y) }; // WHAT: its point. WHY: where it goes
-                    let p = point(x, y); // WHAT: on the sheet. WHY: compared
-                    match unsafe { b.FPDFPathSegment_GetType(segment) } as u32 { // WHAT: what kind of segment. WHY: only straight ones are rules
-                        SEGMENT_MOVETO => start = Some(p), // WHAT: a new subpath. WHY: a close returns here
-                        SEGMENT_LINETO => { if let Some(a) = at { rules.push([a, p]); } } // WHAT: a straight line. WHY: may rule a table
-                        _ => {} // WHAT: a curve. WHY: curves don't rule tables
-                    }
-                    at = Some(p); // WHAT: the pen moves. WHY: the next line starts here
-                    if unsafe { b.FPDFPathSegment_GetClose(segment) } != 0 { // WHAT: closed back. WHY: a rectangle's last side
-                        if let (Some(a), Some(s0)) = (at, start) { rules.push([a, s0]); } // WHAT: the closing side. WHY: a cell's border
-                        at = start; // WHAT: the pen is back at the start. WHY: as PDF closes
-                    }
-                }
+                self.path_rules(object, outer, rules); // WHAT: its straight lines, kept. WHY: they may rule a table
                 continue; // WHAT: next. WHY: a path has no words
             }
             if kind != OBJECT_TEXT { // WHAT: not text. WHY: lines and shading aren't words
@@ -7082,68 +7142,45 @@ impl Engine {
             if unsafe { b.FPDFTextObj_GetTextRenderMode(object) } == INVISIBLE { // WHAT: invisible text. WHY: an OCR layer nobody sees
                 continue; // WHAT: next. WHY: the same
             }
-            // Its words.
-            let text = unsafe {
-                let bytes = b.FPDFTextObj_GetText(object, words, std::ptr::null_mut(), 0) as usize; // WHAT: how long its words are. WHY: the buffer's size
-                if bytes < 2 { // WHAT: no words. WHY: nothing to edit
-                    continue; // WHAT: next. WHY: the same
-                }
-                let mut buffer = vec![0u16; bytes / 2]; // WHAT: room for them. WHY: UTF-16
-                b.FPDFTextObj_GetText(object, words, buffer.as_mut_ptr() as *mut _, bytes as _); // WHAT: the words. WHY: what the piece says
-                while buffer.last() == Some(&0) { // WHAT: the terminator. WHY: not a letter
-                    buffer.pop(); // WHAT: dropped. WHY: the same
-                }
-                String::from_utf16_lossy(&buffer) // WHAT: as a string. WHY: compared and shown
-            };
+            let Some(text) = self.text_of(object, words) else { continue }; // WHAT: its words, when it has any. WHY: nothing to edit otherwise
             if text.trim().is_empty() { // WHAT: only spaces. WHY: nothing to edit
                 continue; // WHAT: next. WHY: the same
             }
             // Where, which way, and how big: the text matrix with the CTM, then any forms it is inside.
-            let mut m = FS_MATRIX { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }; // WHAT: room for its matrix. WHY: pdfium fills it
-            unsafe { b.FPDFPageObj_GetMatrix(object, &mut m) }; // WHAT: its text matrix with the CTM. WHY: where its first letter starts and which way it runs
-            let own = [m.a as f64, m.b as f64, m.c as f64, m.d as f64, m.e as f64, m.f as f64]; // WHAT: as numbers. WHY: composed with the forms
-            let [a, bb, c, d, e, f] = match outer { Some(o) => then(own, o), None => own }; // WHAT: on the sheet. WHY: a form's words are in the form's space
-            let across = (a * a + bb * bb).sqrt(); // WHAT: how much it is stretched along. WHY: the direction is made a unit
-            let high = (c * c + d * d).sqrt(); // WHAT: how much it is stretched up. WHY: the letters' height
+            let own = self.matrix_of(object); // WHAT: its text matrix with the CTM, as numbers. WHY: where its first letter starts and which way it runs
+            let [xx, xy, yx, yy, tx, ty] = match outer { Some(o) => then(own, o), None => own }; // WHAT: on the sheet. WHY: a form's words are in the form's space
+            let across = (xx * xx + xy * xy).sqrt(); // WHAT: how much it is stretched along. WHY: the direction is made a unit
+            let high = (yx * yx + yy * yy).sqrt(); // WHAT: how much it is stretched up. WHY: the letters' height
             // Mirrored text, or text squashed flat, is left alone.
-            if across < 1e-6 || high < 1e-6 || a * d - bb * c <= 0.0 { // WHAT: flat or mirrored. WHY: can't be set back the same way
+            if across < 1e-6 || high < 1e-6 || xx * yy - xy * yx <= 0.0 { // WHAT: flat or mirrored. WHY: can't be set back the same way
                 continue; // WHAT: next. WHY: the same
             }
-            let along = [a / across, bb / across]; // WHAT: the way it runs. WHY: lines are read along it
+            let along = [xx / across, xy / across]; // WHAT: the way it runs. WHY: lines are read along it
             let mut size = 0f32; // WHAT: room for its size. WHY: pdfium fills it
-            unsafe { b.FPDFTextObj_GetFontSize(object, &mut size) }; // WHAT: its Tf size. WHY: scaled by the matrix below
-            let size = size as f64 * high; // WHAT: its letters' height on the sheet. WHY: the matrix and CTM scale Tf
+            unsafe { b.FPDFTextObj_GetFontSize(object, &raw mut size) }; // WHAT: its Tf size. WHY: scaled by the matrix below
+            let size = f64::from(size) * high; // WHAT: its letters' height on the sheet. WHY: the matrix and CTM scale Tf
             if size <= 0.1 { // WHAT: too small to be anything. WHY: noise
                 continue; // WHAT: next. WHY: the same
             }
-            let origin = [e, f]; // WHAT: where its baseline starts. WHY: lines are found by it
+            let origin = [tx, ty]; // WHAT: where its baseline starts. WHY: lines are found by it
             // WHAT: its tight box, turned with it, not the square box round a turned box. WHY: a note at 45 degrees measured off its square box ran a third too long
             let mut quad = FS_QUADPOINTSF { x1: 0.0, y1: 0.0, x2: 0.0, y2: 0.0, x3: 0.0, y3: 0.0, x4: 0.0, y4: 0.0 }; // WHAT: room for it. WHY: pdfium fills it
-            let corners: Vec<[f64; 2]> = if b.is_true(unsafe { b.FPDFPageObj_GetRotatedBounds(object, &mut quad) }) { // WHAT: the turned box, when pdfium has one. WHY: the tight extent
-                [[quad.x1, quad.y1], [quad.x2, quad.y2], [quad.x3, quad.y3], [quad.x4, quad.y4]].iter().map(|p| place(outer, [p[0] as f64, p[1] as f64])).collect() // WHAT: its corners on the sheet. WHY: through the forms above
+            let corners: Vec<[f64; 2]> = if b.is_true(unsafe { b.FPDFPageObj_GetRotatedBounds(object, &raw mut quad) }) { // WHAT: the turned box, when pdfium has one. WHY: the tight extent
+                [[quad.x1, quad.y1], [quad.x2, quad.y2], [quad.x3, quad.y3], [quad.x4, quad.y4]].iter().map(|p| place(outer, [f64::from(p[0]), f64::from(p[1])])).collect() // WHAT: its corners on the sheet. WHY: through the forms above
             } else {
-                let (mut l, mut bo, mut r, mut t) = (0f32, 0f32, 0f32, 0f32); // WHAT: room for the square box. WHY: the fallback
-                unsafe { b.FPDFPageObj_GetBounds(object, &mut l, &mut bo, &mut r, &mut t) }; // WHAT: the square box. WHY: better than nothing
-                [[l, bo], [r, bo], [r, t], [l, t]].iter().map(|p| place(outer, [p[0] as f64, p[1] as f64])).collect() // WHAT: its corners on the sheet. WHY: the same
+                let ([left, bottom, right, top], _) = self.bounds_of(object); // WHAT: the square box. WHY: better than nothing
+                [[left, bottom], [right, bottom], [right, top], [left, top]].iter().map(|p| place(outer, [f64::from(p[0]), f64::from(p[1])])).collect() // WHAT: its corners on the sheet. WHY: the same
             };
             let start = origin[0] * along[0] + origin[1] * along[1]; // WHAT: where it starts, along itself. WHY: its run is measured from here
             let furthest = corners.iter().map(|p| p[0] * along[0] + p[1] * along[1]).fold(f64::MIN, f64::max); // WHAT: how far its ink goes. WHY: its run's end
             let (mut cr, mut cg, mut cb, mut ca) = (0u32, 0u32, 0u32, 0u32); // WHAT: room for its colour. WHY: pdfium fills it
-            unsafe { b.FPDFPageObj_GetFillColor(object, &mut cr, &mut cg, &mut cb, &mut ca) }; // WHAT: its colour. WHY: new words are set in it
+            unsafe { b.FPDFPageObj_GetFillColor(object, &raw mut cr, &raw mut cg, &raw mut cb, &raw mut ca) }; // WHAT: its colour. WHY: new words are set in it
             // Its font.
             let font = unsafe { b.FPDFTextObj_GetFont(object) }; // WHAT: its font. WHY: kept when it can set the new words
             let name = if font.is_null() {
                 String::new() // WHAT: no name. WHY: no font
             } else {
-                unsafe {
-                    let n = b.FPDFFont_GetBaseFontName(font, std::ptr::null_mut(), 0); // WHAT: the name's length. WHY: the buffer's size
-                    let mut buffer = vec![0u8; n.max(1)]; // WHAT: room for it. WHY: pdfium fills it
-                    b.FPDFFont_GetBaseFontName(font, buffer.as_mut_ptr() as *mut _, n); // WHAT: the name. WHY: shown and matched
-                    while buffer.last() == Some(&0) { // WHAT: the terminator. WHY: not part of the name
-                        buffer.pop(); // WHAT: dropped. WHY: the same
-                    }
-                    String::from_utf8_lossy(&buffer).to_string() // WHAT: as a string. WHY: kept
-                }
+                self.font_name(font) // WHAT: its name. WHY: shown and matched
             };
             let lower = name.to_lowercase(); // WHAT: lower case. WHY: bold and italic are read off the name too
             let weight = if font.is_null() { 400 } else { unsafe { b.FPDFFont_GetWeight(font) } }; // WHAT: its weight. WHY: bold or not
@@ -7313,8 +7350,8 @@ impl Engine {
                     let family = if rewrite.family == Family::Keep { Family::nearest(&first.run.font) } else { rewrite.family }; // WHAT: the standard family nearest. WHY: the last resort
                     let mut whole_font: Option<FPDF_FONT> = None; // WHAT: a whole font found for it. WHY: tried before the standard one
                     if rewrite.family == Family::Keep && !first.run.font.is_empty() { // WHAT: its own family wanted. WHY: a family the person picked is a standard one by choice
-                        let shelf = fonts.shelf(); // WHAT: the whole fonts to hand. WHY: listed only now, when one is wanted
-                        let choice = shelf.choose(&first.run.font, rewrite.bold, rewrite.italic, &letters); // WHAT: the best that fits. WHY: same family, then a metric twin
+                        let listed = fonts.shelf(); // WHAT: the whole fonts to hand. WHY: listed only now, when one is wanted
+                        let choice = listed.choose(&first.run.font, rewrite.bold, rewrite.italic, &letters); // WHAT: the best that fits. WHY: same family, then a metric twin
                         let because = if restyled {
                             format!("the drawing's font has no {} letters", if rewrite.bold && rewrite.italic { "bold italic" } else if rewrite.bold { "bold" } else if rewrite.italic { "italic" } else { "plain" })
                         } else {
@@ -7327,25 +7364,25 @@ impl Engine {
                             let again = pieces.iter().find(|p| {
                                 !p.run.held && p.embedded && !p.font.is_null() && {
                                     let mut length: usize = 0; // WHAT: room for its size. WHY: pdfium fills it
-                                    let sized = b.is_true(unsafe { b.FPDFFont_GetFontData(p.font, std::ptr::null_mut(), 0, &mut length) }); // WHAT: how big its font program is. WHY: only one the same size can be the same file
+                                    let sized = b.is_true(unsafe { b.FPDFFont_GetFontData(p.font, std::ptr::null_mut(), 0, &raw mut length) }); // WHAT: how big its font program is. WHY: only one the same size can be the same file
                                     sized && length == pick.bytes.len() && {
                                         let mut data = vec![0u8; length]; // WHAT: room for it. WHY: compared
-                                        let read = b.is_true(unsafe { b.FPDFFont_GetFontData(p.font, data.as_mut_ptr(), length, &mut length) }); // WHAT: its font program. WHY: compared byte for byte
+                                        let read = b.is_true(unsafe { b.FPDFFont_GetFontData(p.font, data.as_mut_ptr(), length, &raw mut length) }); // WHAT: its font program. WHY: compared byte for byte
                                         read && data == pick.bytes // WHAT: the very file chosen. WHY: then it can set every letter the file can
                                     }
                                 }
                             }); // WHAT: the same whole font already in the file. WHY: a sheet edited ten times doesn't carry ten copies of Arial
-                            let f = match again {
-                                Some(p) => p.font, // WHAT: that copy. WHY: the same
-                                None => {
-                                    let f = unsafe {
-                                        b.FPDFText_LoadFont(one.doc, pick.bytes.as_ptr(), pick.bytes.len() as std::os::raw::c_uint, TRUETYPE, 1)
-                                    }; // WHAT: the whole font loaded into the file as a CID font. WHY: every letter in it can be set, not just Latin ones
-                                    if !f.is_null() {
-                                        loaded = Some(f); // WHAT: remembered. WHY: let go of at the end
-                                    }
-                                    f
+                            let f = if let Some(p) = again {
+                                p.font // WHAT: that copy. WHY: the same
+                            } else {
+                                let size_in = std::os::raw::c_uint::try_from(pick.bytes.len()).unwrap_or(std::os::raw::c_uint::MAX); // WHAT: the font file's size as pdfium takes it. WHY: a checked conversion, not a cast
+                                let f = unsafe {
+                                    b.FPDFText_LoadFont(one.doc, pick.bytes.as_ptr(), size_in, TRUETYPE, 1)
+                                }; // WHAT: the whole font loaded into the file as a CID font. WHY: every letter in it can be set, not just Latin ones
+                                if !f.is_null() {
+                                    loaded = Some(f); // WHAT: remembered. WHY: let go of at the end
                                 }
+                                f
                             };
                             if !f.is_null() {
                                 whole_font = Some(f); // WHAT: found. WHY: used
@@ -7361,20 +7398,19 @@ impl Engine {
                         }
                         match choice.refused.as_slice() {
                             [] => {} // WHAT: nothing refused. WHY: nothing to say
-                            [one_font] => note.push_str(&format!(" {one_font}'s licence doesn't allow it to be saved inside a drawing, so it wasn't used.")), // WHAT: one refused. WHY: the owner's rule: say so in one plain sentence
-                            many => note.push_str(&format!(" The licences of {} don't allow them to be saved inside a drawing, so they weren't used.", many.join(" and "))), // WHAT: several refused. WHY: the same
+                            [one_font] => { let _ = write!(note, " {one_font}'s licence doesn't allow it to be saved inside a drawing, so it wasn't used."); } // WHAT: one refused, added to the notice. WHY: the owner's rule: say so in one plain sentence
+                            many => { let _ = write!(note, " The licences of {} don't allow them to be saved inside a drawing, so they weren't used.", many.join(" and ")); } // WHAT: several refused. WHY: the same
                         }
                     }
-                    match whole_font {
-                        Some(f) => f, // WHAT: the whole font. WHY: keeps the family
-                        None => {
-                            let name = family.standard(rewrite.bold, rewrite.italic); // WHAT: the standard font. WHY: every reader has it
-                            let f = unsafe { b.FPDFText_LoadStandardFont(one.doc, name) };
-                            if f.is_null() {
-                                return Err(format!("{name} could not be loaded"));
-                            }
-                            f
+                    if let Some(f) = whole_font {
+                        f // WHAT: the whole font. WHY: keeps the family
+                    } else {
+                        let name = family.standard(rewrite.bold, rewrite.italic); // WHAT: the standard font. WHY: every reader has it
+                        let f = unsafe { b.FPDFText_LoadStandardFont(one.doc, name) };
+                        if f.is_null() {
+                            return Err(format!("{name} could not be loaded"));
                         }
+                        f
                     }
                 }
             };
@@ -7573,7 +7609,7 @@ impl Engine {
     }
 }
 
-/// pdfium's number for a TrueType font file. // WHAT: FPDF_FONT_TRUETYPE. WHY: every whole font used is TrueType
+/// pdfium's number for a TrueType font file. // WHAT: `FPDF_FONT_TRUETYPE`. WHY: every whole font used is TrueType
 const TRUETYPE: std::os::raw::c_int = 2; // WHAT: the value in fpdf_edit.h. WHY: the same
 
 /// Whether two drawings of a sheet are the same to the eye: a handful of

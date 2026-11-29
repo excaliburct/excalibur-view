@@ -66,23 +66,26 @@ pub struct Choice {
 /// editable fonts are used: "preview and print" needs the file to be opened
 /// read-only, which no PDF can promise. Bit 9 (0x0200) means only bitmaps may
 /// be embedded, and pdfium embeds outlines, so that is refused too.
+#[must_use]
 pub fn may_embed(fs_type: u16) -> bool {
     let usage = fs_type & 0x000F; // WHAT: the embedding bits. WHY: the licence
     let outlines = fs_type & 0x0200 == 0; // WHAT: outlines allowed, not bitmaps only. WHY: pdfium puts the outlines in
     outlines && (usage == 0 || usage & 0x0008 != 0) // WHAT: installable or editable. WHY: the only two that allow an editable file
 }
 
-/// A name as letters and digits in lower case: "Times New Roman" and "TimesNewRoman" both become "timesnewroman". // WHAT: a name to compare. WHY: PDF writers drop spaces and change case
+/// A name as letters and digits in lower case: "Times New Roman" and `TimesNewRoman` both become "timesnewroman". // WHAT: a name to compare. WHY: PDF writers drop spaces and change case
+#[must_use]
 pub fn squash(name: &str) -> String {
-    name.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect() // WHAT: letters and digits, lower case. WHY: the same
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect() // WHAT: letters and digits, lower case. WHY: the same
 }
 
-/// The name without the six-letter tag a cut-down font is given ("ABCDEF+ArialMT" is "ArialMT"). // WHAT: the font's own name. WHY: the tag is different in every file
+/// The name without the six-letter tag a cut-down font is given (`ABCDEF+ArialMT` is `ArialMT`). // WHAT: the font's own name. WHY: the tag is different in every file
+#[must_use]
 pub fn untagged(name: &str) -> &str {
     if crate::textedit::is_subset(name) { &name[7..] } else { name } // WHAT: after the plus sign, when there is a tag. WHY: the same
 }
 
-/// Takes a word off the end of a squashed name, if it ends with it and something is left. // WHAT: trims a suffix. WHY: "ArialMT" is "arial", "ArialBold" is "arial"
+/// Takes a word off the end of a squashed name, if it ends with it and something is left. // WHAT: trims a suffix. WHY: `ArialMT` is "arial", `ArialBold` is "arial"
 fn trim(name: &mut String, word: &str) -> bool {
     if name.len() > word.len() && name.ends_with(word) { // WHAT: ends with it, and more is left. WHY: "mt" alone is not a family
         name.truncate(name.len() - word.len()); // WHAT: taken off. WHY: the family is what is left
@@ -96,6 +99,7 @@ fn trim(name: &mut String, word: &str) -> bool {
 /// "ABCDEF+Arial-BoldMT" is ("arial", ""); "TimesNewRomanPS-BoldItalicMT" is
 /// ("timesnewroman", ""); "Calibri-Light" is ("calibri", "light");
 /// "Arial,Bold" is ("arial", "").
+#[must_use]
 pub fn family_of(pdf_font: &str) -> (String, String) {
     let name = untagged(pdf_font); // WHAT: without the tag. WHY: the tag says nothing about the font
     let (head, tail) = match name.find(['-', ',']) { // WHAT: where the style starts, if it is marked. WHY: "Arial-Bold", "Arial,Bold"
@@ -133,6 +137,7 @@ const STAND_INS: &[&[&str]] = &[
 ];
 
 /// The families that space like this one, other than itself, best first. // WHAT: a family's stand-ins. WHY: tried after its own
+#[must_use]
 pub fn stand_ins(family: &str) -> Vec<&'static str> {
     STAND_INS
         .iter()
@@ -146,7 +151,7 @@ pub fn system_folders() -> Vec<PathBuf> {
     let mut out = Vec::new(); // WHAT: the list. WHY: filled below
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from); // WHAT: the person's own folder. WHY: fonts installed for one person live there
     if cfg!(windows) { // WHAT: Windows. WHY: C:\Windows\Fonts, and the per-person folder Windows 10 added
-        let windows = std::env::var_os("WINDIR").or_else(|| std::env::var_os("SystemRoot")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")); // WHAT: the Windows folder. WHY: not always on C:
+        let windows = std::env::var_os("WINDIR").or_else(|| std::env::var_os("SystemRoot")).map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from); // WHAT: the Windows folder. WHY: not always on C:
         out.push(windows.join("Fonts")); // WHAT: the system's fonts. WHY: Arial, Times New Roman, Calibri live here
         if let Some(local) = std::env::var_os("LOCALAPPDATA") { // WHAT: the person's app data. WHY: fonts installed "for me only"
             out.push(PathBuf::from(local).join("Microsoft").join("Windows").join("Fonts")); // WHAT: their fonts. WHY: the same
@@ -183,6 +188,7 @@ fn read_at(file: &mut std::fs::File, at: u64, len: usize) -> Option<Vec<u8>> {
 }
 
 /// One font file listed: its names, weight, slant and licence, read from its tables alone. // WHAT: lists a font. WHY: a whole folder is listed without reading whole files
+#[must_use]
 pub fn describe(path: &Path) -> Option<Face> {
     let mut file = std::fs::File::open(path).ok()?; // WHAT: opened. WHY: read in parts
     let head = read_at(&mut file, 0, 12)?; // WHAT: the sfnt header. WHY: says what kind of font and how many tables
@@ -202,7 +208,7 @@ pub fn describe(path: &Path) -> Option<Face> {
         if length == 0 || length > most { // WHAT: empty or too big. WHY: a broken file never costs memory
             return None; // WHAT: none. WHY: the same
         }
-        read_at(&mut file, offset as u64, length as usize) // WHAT: the table. WHY: parsed
+        read_at(&mut file, u64::from(offset), length as usize) // WHAT: the table. WHY: parsed
     };
     let has_glyf = directory.as_chunks::<16>().0.iter().any(|e| e[..4] == b"glyf"[..]); // WHAT: TrueType outlines. WHY: a "true" font without them is bitmaps only
     if !has_glyf { // WHAT: no outlines. WHY: nothing to draw letters with
@@ -213,13 +219,13 @@ pub fn describe(path: &Path) -> Option<Face> {
     let names = ttf_parser::name::Table::parse(&name_bytes)?; // WHAT: the names. WHY: read below
     let os2 = ttf_parser::os2::Table::parse(&os2_bytes)?; // WHAT: the OS/2 table. WHY: read below
     let fs_type = u16::from_be_bytes([os2_bytes[8], os2_bytes[9]]); // WHAT: fsType, at byte 8 in every version. WHY: the licence's embedding flags
-    let named = |id: u16| -> Option<String> { // WHAT: a name by its number. WHY: family, PostScript name
+    let name_of = |id: u16| -> Option<String> { // WHAT: a name by its number. WHY: family, PostScript name
         names.names.into_iter().filter(|n| n.name_id == id && n.is_unicode()).find_map(|n| n.to_string()) // WHAT: the first readable one. WHY: Windows and Unicode entries are UTF-16
     };
-    let family = named(ttf_parser::name_id::FAMILY)?; // WHAT: its family ("Arial", "Calibri Light"). WHY: shown and matched
-    let postscript = named(ttf_parser::name_id::POST_SCRIPT_NAME).unwrap_or_default(); // WHAT: its PostScript name ("Arial-BoldMT"). WHY: the closest match to a PDF font's name
+    let family = name_of(ttf_parser::name_id::FAMILY)?; // WHAT: its family ("Arial", "Calibri Light"). WHY: shown and matched
+    let postscript = name_of(ttf_parser::name_id::POST_SCRIPT_NAME).unwrap_or_default(); // WHAT: its PostScript name ("Arial-BoldMT"). WHY: the closest match to a PDF font's name
     let mut keys = vec![squash(&family)]; // WHAT: its family, squashed. WHY: matched
-    if let Some(typographic) = named(ttf_parser::name_id::TYPOGRAPHIC_FAMILY) { // WHAT: its wider family ("Calibri" for "Calibri Light"). WHY: matched too
+    if let Some(typographic) = name_of(ttf_parser::name_id::TYPOGRAPHIC_FAMILY) { // WHAT: its wider family ("Calibri" for "Calibri Light"). WHY: matched too
         keys.push(squash(&typographic)); // WHAT: kept. WHY: the same
     }
     let (base, extra) = family_of(&postscript); // WHAT: its PostScript name read like a PDF font's. WHY: "ArialMT" names Arial however its family is spelled
@@ -269,6 +275,7 @@ pub enum Source {
 
 impl Source {
     /// The fonts this source has, listed when first asked for. // WHAT: the shelf. WHY: nothing is listed unless a letter is missing
+    #[must_use]
     pub fn shelf(&self) -> std::borrow::Cow<'static, Shelf> {
         match self {
             Source::System => std::borrow::Cow::Borrowed(Shelf::system()), // WHAT: the system's, listed once. WHY: kept for the program's life
@@ -279,6 +286,7 @@ impl Source {
 
 impl Shelf {
     /// The fonts in these folders. // WHAT: lists them. WHY: the tests give their own folder; the program gives `system_folders`
+    #[must_use]
     pub fn from_folders(folders: &[PathBuf]) -> Shelf {
         let mut files = Vec::new(); // WHAT: every font file. WHY: described
         for folder in folders { // WHAT: each folder. WHY: in order, the system's first
@@ -297,6 +305,7 @@ impl Shelf {
     /// weight and slant: its own family by PostScript name, then by family,
     /// then a family that spaces the same. Every letter has to be in it and its
     /// licence has to allow embedding. // WHAT: the choice. WHY: the owner's order: the same family, then a metric twin, then Helvetica
+    #[must_use]
     pub fn choose(&self, pdf_font: &str, bold: bool, italic: bool, letters: &str) -> Choice {
         let exact = squash(untagged(pdf_font)); // WHAT: the PDF font's full name, squashed. WHY: the same face by PostScript name
         let (base, extra) = family_of(pdf_font); // WHAT: its family and face. WHY: matched by family when the name differs
@@ -330,7 +339,7 @@ impl Shelf {
                 let Some(bytes) = read_whole(&face.path) else { continue }; // WHAT: the font file. WHY: checked and loaded
                 let Ok(parsed) = ttf_parser::Face::parse(&bytes, 0) else { continue }; // WHAT: read. WHY: its letters
                 let has_all = letters.chars().filter(|c| !c.is_whitespace()).all(|c| parsed.glyph_index(c).is_some_and(|g| g.0 != 0)); // WHAT: every letter typed is in it. WHY: a font missing one is no better than the cut-down one
-                let fs_now = parsed.raw_face().table(ttf_parser::Tag::from_bytes(b"OS/2")).and_then(|t| t.get(8..10)).map(|b| u16::from_be_bytes([b[0], b[1]])).unwrap_or(0x0002); // WHAT: the licence flags read again from the file itself, restricted if they are missing. WHY: the file may have changed since it was listed
+                let fs_now = parsed.raw_face().table(ttf_parser::Tag::from_bytes(b"OS/2")).and_then(|t| t.get(8..10)).map_or(0x0002, |b| u16::from_be_bytes([b[0], b[1]])); // WHAT: the licence flags read again from the file itself, restricted if they are missing. WHY: the file may have changed since it was listed
                 if !may_embed(fs_now) { // WHAT: forbidden now. WHY: the same rule
                     if !choice.refused.contains(&face.family) { // WHAT: not said yet. WHY: once
                         choice.refused.push(face.family.clone()); // WHAT: remembered. WHY: told
@@ -370,15 +379,15 @@ mod tests {
 
     #[test]
     fn pdf_font_names_read_as_their_family() {
-        assert_eq!(family_of("ABCDEF+ArialMT"), ("arial".into(), "".into()));
-        assert_eq!(family_of("Arial-BoldMT"), ("arial".into(), "".into()));
-        assert_eq!(family_of("Arial,BoldItalic"), ("arial".into(), "".into()));
-        assert_eq!(family_of("TimesNewRomanPS-BoldItalicMT"), ("timesnewroman".into(), "".into()));
-        assert_eq!(family_of("TimesNewRomanPSMT"), ("timesnewroman".into(), "".into()));
+        assert_eq!(family_of("ABCDEF+ArialMT"), ("arial".into(), String::new()));
+        assert_eq!(family_of("Arial-BoldMT"), ("arial".into(), String::new()));
+        assert_eq!(family_of("Arial,BoldItalic"), ("arial".into(), String::new()));
+        assert_eq!(family_of("TimesNewRomanPS-BoldItalicMT"), ("timesnewroman".into(), String::new()));
+        assert_eq!(family_of("TimesNewRomanPSMT"), ("timesnewroman".into(), String::new()));
         assert_eq!(family_of("QWERTY+Calibri-Light"), ("calibri".into(), "light".into()));
-        assert_eq!(family_of("ArialNarrow-Bold"), ("arialnarrow".into(), "".into()));
-        assert_eq!(family_of("ArialBold"), ("arial".into(), "".into()));
-        assert_eq!(family_of("CourierNewPSMT"), ("couriernew".into(), "".into()));
+        assert_eq!(family_of("ArialNarrow-Bold"), ("arialnarrow".into(), String::new()));
+        assert_eq!(family_of("ArialBold"), ("arial".into(), String::new()));
+        assert_eq!(family_of("CourierNewPSMT"), ("couriernew".into(), String::new()));
     }
 
     #[test]
@@ -397,13 +406,13 @@ mod tests {
         assert_eq!(stand_ins("arial")[..2], ["helvetica", "liberationsans"]);
         assert_eq!(stand_ins("timesnewroman")[..3], ["times", "timesroman", "liberationserif"]);
         assert_eq!(stand_ins("calibri"), ["carlito"]);
-        assert!(stand_ins("ubuntu").is_empty());
+        assert_eq!(stand_ins("ubuntu"), Vec::<&str>::new());
     }
 
     #[test]
     fn a_folder_that_is_not_there_lists_nothing() {
         let shelf = Shelf::from_folders(&[PathBuf::from("/nowhere/at/all")]);
-        assert!(shelf.faces.is_empty());
+        assert_eq!(shelf.faces.len(), 0);
         assert!(shelf.choose("ArialMT", false, false, "A").pick.is_none());
     }
 
