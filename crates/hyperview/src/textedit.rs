@@ -42,7 +42,7 @@ pub struct Run {
     pub font: String,
     pub bold: bool,
     pub italic: bool,
-    /// Inside a Form XObject: a flattened stamp or markup, or a sheet drawn
+    /// Inside a Form `XObject`: a flattened stamp or markup, or a sheet drawn
     /// as one form. Shown, never changed in place. // WHAT: whether the piece is in a form. WHY: a form can be shared by every sheet in the set, so changing it here would change them all
     pub held: bool,
 }
@@ -151,7 +151,7 @@ pub struct Found {
     pub align: Align,
     /// Where each line starts and ends along the text, in the text's own space. // WHAT: each line's run. WHY: the editor fits its letters to the widest line so its words sit over the sheet's
     pub ends: Vec<[f64; 2]>,
-    /// Some of its words are inside a Form XObject. // WHAT: held, as its pieces are. WHY: the tool outlines it but won't change it
+    /// Some of its words are inside a Form `XObject`. // WHAT: held, as its pieces are. WHY: the tool outlines it but won't change it
     pub held: bool,
 }
 
@@ -176,6 +176,7 @@ impl Found {
     }
 
     /// Its words as the sheet breaks them, a line each. // WHAT: the lines joined by line breaks. WHY: drawing notes are broken by hand, so the editor opens with the sheet's own lines and only a line that grows past the width wraps
+    #[must_use]
     pub fn as_typed(&self) -> String {
         self.lines.iter().map(|l| l.trim()).collect::<Vec<_>>().join("\n") // WHAT: each line, trimmed, one to a row. WHY: the same
     }
@@ -235,6 +236,7 @@ pub const EDITOR_MARGIN: i8 = 2; // WHAT: the inner margin. WHY: a little room i
 pub const EDITOR_STROKE: f32 = 1.0; // WHAT: one point. WHY: thin enough not to hide neighbouring lines
 
 /// The words laid out the way the editor shows them. // WHAT: one layout for the editor and its tests. WHY: what is tested is what is drawn
+#[must_use]
 pub fn job(text: &str, p: &Placement, colour: egui::Color32, wrap: f32) -> egui::text::LayoutJob {
     let format = egui::TextFormat { // WHAT: how the editor's letters are set. WHY: fitted to the sheet
         font_id: egui::FontId::proportional(p.size), // WHAT: the size. WHY: the sheet's, at this zoom
@@ -249,8 +251,21 @@ pub fn job(text: &str, p: &Placement, colour: egui::Color32, wrap: f32) -> egui:
     job // WHAT: the job. WHY: laid out by the caller
 }
 
+/// A PDF size or coordinate as the screen's single-precision number. // WHAT: the one place an f64 is narrowed to an f32. WHY: the screen's maths is f32 and the sheet's is f64, and a page is far inside f32's range
+#[must_use]
+#[allow(clippy::cast_possible_truncation)] // WHAT: f64 cut to f32. WHY: no conversion without a cast exists for a float; the cast saturates and never misbehaves, and a sheet's numbers are small
+pub fn narrow(value: f64) -> f32 {
+    value as f32 // WHAT: narrowed. WHY: see above
+}
+
+/// A count as a single-precision number. // WHAT: letters or lines counted, as an f32. WHY: the spacing sums are f32, and a count past 65,535 never happens in one paragraph
+fn count_f32(count: usize) -> f32 {
+    u16::try_from(count).map_or(f32::from(u16::MAX), f32::from) // WHAT: exact, held at the largest a u16 can say. WHY: a checked conversion, not a cast
+}
+
 /// Works out where the editor goes for a paragraph. `to_screen` takes a point
 /// in PDF space to the screen; `layout` lays out words in the window's fonts. // WHAT: the placement sums. WHY: kept apart from the window so a test can check them with real fonts
+
 pub fn placement(
     found: &Found,
     to_screen: &dyn Fn([f64; 2]) -> egui::Pos2,
@@ -263,7 +278,7 @@ pub fn placement(
     let zoom = along.length(); // WHAT: screen points to a PDF point. WHY: sizes scale by it
     let level = zoom > 0.0 && along.x / zoom > 0.999 && (y - o).y < 0.0; // WHAT: running left to right, upright, on the screen. WHY: only then can a level editor sit over the words
     let cover: Vec<egui::Pos2> = found.corners().iter().map(|p| to_screen(*p)).collect(); // WHAT: the box on the screen. WHY: covered while open, and the editor goes beside it otherwise
-    let size = (found.size as f32) * zoom; // WHAT: the letters' size on the screen. WHY: matched
+    let size = narrow(found.size) * zoom; // WHAT: the letters' size on the screen. WHY: matched
     if !level || size < 7.0 { // WHAT: turned, upside down, or too small to read. WHY: typing over it would be unreadable or crooked
         let r = egui::Rect::from_points(&cover); // WHAT: the box's square extent. WHY: the editor goes just below it
         return Placement { // WHAT: the editor beside the words. WHY: as above
@@ -271,31 +286,31 @@ pub fn placement(
             size: 14.0, // WHAT: a readable size. WHY: beside the sheet, legibility is what matters
             line_height: None, // WHAT: the font's own. WHY: the same
             spacing: 0.0, // WHAT: none. WHY: the same
-            width: ((found.width as f32) * zoom).clamp(240.0, 560.0), // WHAT: a comfortable width. WHY: the same
+            width: (narrow(found.width) * zoom).clamp(240.0, 560.0), // WHAT: a comfortable width. WHY: the same
             over: false, // WHAT: beside. WHY: as above
             cover,
         };
     }
-    let line_height = if found.lines.len() > 1 { Some((found.spacing as f32) * zoom) } else { None }; // WHAT: the sheet's spacing, for more than one line. WHY: lines stack where the sheet's do
+    let line_height = if found.lines.len() > 1 { Some(narrow(found.spacing) * zoom) } else { None }; // WHAT: the sheet's spacing, for more than one line. WHY: lines stack where the sheet's do
     // WHAT: the widest line, measured in the window's font at the sheet's size. WHY: the editor's letters are spaced so it runs exactly as far as the sheet's
     let reach = |words: &str, spacing: f32| { // WHAT: how far a line runs at a spacing: the end of its last letter. WHY: what the sheet's end is compared with
         let trial = Placement { at: egui::Pos2::ZERO, size, line_height, spacing, width: f32::INFINITY, over: true, cover: Vec::new() }; // WHAT: the line on its own, unwrapped. WHY: measured
         let galley = layout(job(words, &trial, egui::Color32::BLACK, f32::INFINITY)); // WHAT: laid out. WHY: measured
-        galley.rows.first().and_then(|r| Some((r.row.glyphs.first()?, r.row.glyphs.iter().rev().find(|g| !g.chr.is_whitespace())?))).map(|(first, last)| last.pos.x + last.advance_width - first.pos.x).unwrap_or(0.0) // WHAT: from the first letter's start to the last letter's end. WHY: the line's reach, as the sheet's is measured from its first letter
+        galley.rows.first().and_then(|r| Some((r.row.glyphs.first()?, r.row.glyphs.iter().rev().find(|g| !g.chr.is_whitespace())?))).map_or(0.0, |(first, last)| last.pos.x + last.advance_width - first.pos.x) // WHAT: from the first letter's start to the last letter's end. WHY: the line's reach, as the sheet's is measured from its first letter
     };
     let widest = (0..found.lines.len().min(found.ends.len())).max_by(|a, b| (found.ends[*a][1] - found.ends[*a][0]).total_cmp(&(found.ends[*b][1] - found.ends[*b][0]))); // WHAT: which line is widest. WHY: fitted to it
     let mut spacing = 0.0; // WHAT: no extra spacing unless fitted. WHY: the default
     if let Some(k) = widest { // WHAT: there is a line to fit. WHY: an empty paragraph keeps no spacing
         let words = found.lines[k].trim(); // WHAT: its words. WHY: measured
-        let letters = words.chars().count().max(1) as f32; // WHAT: how many letters. WHY: the spacing is shared among them
-        let wanted = ((found.ends[k][1] - found.ends[k][0]) as f32) * zoom; // WHAT: how wide the sheet sets it. WHY: the target
+        let letters = count_f32(words.chars().count().max(1)); // WHAT: how many letters. WHY: the spacing is shared among them
+        let wanted = narrow(found.ends[k][1] - found.ends[k][0]) * zoom; // WHAT: how wide the sheet sets it. WHY: the target
         let (low, high) = (-0.45 * size, 0.8 * size); // WHAT: the bounds on spacing. WHY: an odd line can't make the words unreadable; a half-width CAD style still fits
         let pairs = (letters - 1.0).max(1.0); // WHAT: how many gaps between letters. WHY: egui adds the spacing once a gap, so the line grows by this much per point of spacing
         let natural = reach(words, 0.0); // WHAT: how far the window's font sets it. WHY: the starting point
         let guess = ((wanted - natural) / pairs).clamp(low, high); // WHAT: a first guess. WHY: shared among the gaps
         // WHAT: the spacing near the guess whose line ends nearest the sheet's, tried in small steps. WHY: egui places letters on its own grid, so a line's end moves in steps as the spacing changes and the best is found by looking, not by sums
-        spacing = (-20..=20)
-            .map(|k| (guess + k as f32 * 0.15 / pairs).clamp(low, high)) // WHAT: forty-one spacings round the guess, a sixth of a pixel of line apart. WHY: enough to step over egui's grid either way
+        spacing = (-20_i16..=20)
+            .map(|k| (guess + f32::from(k) * 0.15 / pairs).clamp(low, high)) // WHAT: forty-one spacings round the guess, a sixth of a pixel of line apart. WHY: enough to step over egui's grid either way
             .filter(|s| *s != 0.0) // WHAT: never exactly none. WHY: egui lays out unspaced text differently, so it is never compared with the rest
             .map(|s| (s, (wanted - reach(words, s)).abs())) // WHAT: each with how far off it ends. WHY: compared
             .min_by(|a, b| a.1.total_cmp(&b.1)) // WHAT: the nearest. WHY: the best fit
@@ -311,6 +326,7 @@ pub fn placement(
 }
 
 /// Whether a paragraph's outline is drawn: always under the pointer, otherwise only with Text Outlines on. // WHAT: the outline rule. WHY: one place decides, and a test holds it
+#[must_use]
 pub fn shows_outline(under: bool, every: bool) -> bool {
     under || every // WHAT: under the pointer, or all asked for. WHY: off by default, so a busy sheet stays readable
 }
@@ -383,9 +399,9 @@ impl Ruling {
             let (ax, ay, bx, by) = (dot(*a, along), dot(*a, up), dot(*b, along), dot(*b, up)); // WHAT: its ends in the text's space. WHY: compared there
             let (dx, dy) = ((bx - ax).abs(), (by - ay).abs()); // WHAT: how far it runs each way. WHY: which kind it is
             if dx >= 2.0 && dy <= 0.05 * dx { // WHAT: long and level. WHY: a row's rule
-                across.push(((ay + by) * 0.5, ax.min(bx), ax.max(bx))); // WHAT: kept. WHY: separates rows
+                across.push((f64::midpoint(ay, by), ax.min(bx), ax.max(bx))); // WHAT: kept. WHY: separates rows
             } else if dy >= 2.0 && dx <= 0.05 * dy { // WHAT: long and upright. WHY: a column's rule
-                down.push(((ax + bx) * 0.5, ay.min(by), ay.max(by))); // WHAT: kept. WHY: separates columns
+                down.push((f64::midpoint(ax, bx), ay.min(by), ay.max(by))); // WHAT: kept. WHY: separates columns
             }
         }
         across.sort_by(|p, q| p.0.total_cmp(&q.0)); // WHAT: by height. WHY: searched by it
@@ -407,8 +423,96 @@ impl Ruling {
 }
 
 /// The paragraphs on a page, from its pieces of text, with nothing drawn on it. // WHAT: grouping without rules. WHY: the tests of grouping alone
+#[must_use]
 pub fn paragraphs(runs: &[Run]) -> Vec<Found> {
     paragraphs_ruled(runs, &[]) // WHAT: no rules. WHY: the same grouping
+}
+
+/// The pieces of one direction read into lines: pieces on one baseline, close enough to read as one, top to bottom. // WHAT: lines from pieces. WHY: split out of `paragraphs_ruled` so each step reads on its own
+fn read_lines(runs: &[Run], members: &[usize], along: [f64; 2], up: [f64; 2], ruling: &Ruling) -> Vec<Line> {
+    let mut placed: Vec<Placed> = members
+        .iter()
+        .map(|&i| {
+            let r = &runs[i];
+            let x = dot(r.origin, along);
+            Placed { run: i, x, end: x + r.advance.max(0.0), y: dot(r.origin, up) }
+        })
+        .collect();
+    // Top to bottom, then left to right.
+    placed.sort_by(|a, b| b.y.total_cmp(&a.y).then(a.x.total_cmp(&b.x)));
+
+    // Lines: pieces on one baseline, close enough to read as one.
+    let mut lines: Vec<Line> = Vec::new();
+    for p in placed {
+        let r = &runs[p.run];
+        let joined = lines.iter_mut().rev().take(12).find(|l| {
+            (l.y - p.y).abs() < 0.35 * l.size.min(r.size)
+                && (r.size / l.size) > 0.8
+                && (r.size / l.size) < 1.25
+                && p.x - l.end < 1.2 * l.size
+                && p.x > l.x - 0.5 * l.size
+                && !ruling.between_columns(l.end - 0.1 * l.size, p.x + 0.1 * l.size, p.y - 0.2 * r.size, p.y + 0.7 * r.size) // WHAT: no column rule between them. WHY: two cells of a table on one baseline are two pieces of text
+        });
+        match joined {
+            Some(line) => {
+                let gap = p.x - line.end;
+                if gap > 0.22 * line.size && !line.text.ends_with(' ') && !r.text.starts_with(' ') {
+                    line.text.push(' ');
+                }
+                line.text.push_str(&r.text);
+                line.runs.push(p.run);
+                line.end = line.end.max(p.end);
+            }
+            None => lines.push(Line {
+                runs: vec![p.run],
+                x: p.x,
+                end: p.end,
+                y: p.y,
+                size: r.size,
+                text: r.text.clone(),
+                face: (r.font.clone(), r.bold), // WHAT: its font and weight. WHY: compared when lines are stacked
+            }),
+        }
+    }
+    lines.sort_by(|a, b| b.y.total_cmp(&a.y).then(a.x.total_cmp(&b.x)));
+    lines
+}
+
+/// Lines gathered into paragraphs: lines of one size, stacked at one spacing, lined up, with no rule between them. // WHAT: paragraphs from lines, as lists of line numbers. WHY: split out of `paragraphs_ruled` so each step reads on its own
+fn group_lines(lines: &[Line], ruling: &Ruling) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let home = groups.iter_mut().rev().take(24).find(|g| {
+            let last = &lines[*g.last().unwrap()];
+            let first = &lines[g[0]];
+            let step = last.y - line.y;
+            let size_ok = (line.size / last.size) > 0.85 && (line.size / last.size) < 1.18;
+            let spacing_ok = step > 0.8 * last.size && step < 2.2 * last.size;
+            let same_spacing = g.len() < 2 || {
+                let before = &lines[g[g.len() - 2]];
+                ((before.y - last.y) - step).abs() < 0.35 * last.size
+            };
+            let (left, right) = g.iter().fold((f64::MAX, f64::MIN), |(l, r), k| {
+                (l.min(lines[*k].x), r.max(lines[*k].end))
+            });
+            let overlaps = line.x < right + last.size && line.end > left - last.size;
+            let lined_up = (line.x - first.x).abs() < 1.5 * last.size
+                || (f64::midpoint(line.x, line.end) - f64::midpoint(first.x, first.end)).abs() < 1.0 * last.size
+                || (line.end - first.end).abs() < 1.0 * last.size;
+            // The next note in a numbered list is its own paragraph, even
+            // set at the same spacing as the one before it.
+            let next_item = starts_an_item(&line.text) && ends_a_sentence(&last.text);
+            let same_face = line.face == last.face; // WHAT: the same font and weight. WHY: a bold heading or a different style is its own paragraph
+            let (x0, x1) = (line.x.max(left), line.end.min(right)); // WHAT: where the line and the paragraph overlap along. WHY: a rule there separates them
+            let ruled = ruling.between_rows(line.y + 0.75 * line.size, last.y - 0.25 * last.size, x0.min(x1), x0.max(x1)); // WHAT: a rule between the paragraph's last line and this one. WHY: ruled rows of a table are cells
+            size_ok && spacing_ok && same_spacing && overlaps && lined_up && !next_item && same_face && !ruled // WHAT: every test passed. WHY: only then is it the same paragraph
+        });
+        match home {
+            Some(g) => g.push(i),
+            None => groups.push(vec![i]),
+        }
+    }
+    groups
 }
 
 /// The paragraphs on a page, from its pieces of text and the straight lines
@@ -430,85 +534,8 @@ pub fn paragraphs_ruled(runs: &[Run], rules: &[Rule]) -> Vec<Found> {
     for (along, members) in directions {
         let up = [-along[1], along[0]];
         let ruling = Ruling::of(rules, along, up); // WHAT: the rules in this direction's space. WHY: lines and paragraphs never cross one
-        let mut placed: Vec<Placed> = members
-            .iter()
-            .map(|&i| {
-                let r = &runs[i];
-                let x = dot(r.origin, along);
-                Placed { run: i, x, end: x + r.advance.max(0.0), y: dot(r.origin, up) }
-            })
-            .collect();
-        // Top to bottom, then left to right.
-        placed.sort_by(|a, b| b.y.total_cmp(&a.y).then(a.x.total_cmp(&b.x)));
-
-        // Lines: pieces on one baseline, close enough to read as one.
-        let mut lines: Vec<Line> = Vec::new();
-        for p in placed {
-            let r = &runs[p.run];
-            let joined = lines.iter_mut().rev().take(12).find(|l| {
-                (l.y - p.y).abs() < 0.35 * l.size.min(r.size)
-                    && (r.size / l.size) > 0.8
-                    && (r.size / l.size) < 1.25
-                    && p.x - l.end < 1.2 * l.size
-                    && p.x > l.x - 0.5 * l.size
-                    && !ruling.between_columns(l.end - 0.1 * l.size, p.x + 0.1 * l.size, p.y - 0.2 * r.size, p.y + 0.7 * r.size) // WHAT: no column rule between them. WHY: two cells of a table on one baseline are two pieces of text
-            });
-            match joined {
-                Some(line) => {
-                    let gap = p.x - line.end;
-                    if gap > 0.22 * line.size && !line.text.ends_with(' ') && !r.text.starts_with(' ') {
-                        line.text.push(' ');
-                    }
-                    line.text.push_str(&r.text);
-                    line.runs.push(p.run);
-                    line.end = line.end.max(p.end);
-                }
-                None => lines.push(Line {
-                    runs: vec![p.run],
-                    x: p.x,
-                    end: p.end,
-                    y: p.y,
-                    size: r.size,
-                    text: r.text.clone(),
-                    face: (r.font.clone(), r.bold), // WHAT: its font and weight. WHY: compared when lines are stacked
-                }),
-            }
-        }
-        lines.sort_by(|a, b| b.y.total_cmp(&a.y).then(a.x.total_cmp(&b.x)));
-
-        // Paragraphs: lines of one size, stacked at one spacing, lined up.
-        let mut groups: Vec<Vec<usize>> = Vec::new();
-        for (i, line) in lines.iter().enumerate() {
-            let home = groups.iter_mut().rev().take(24).find(|g| {
-                let last = &lines[*g.last().unwrap()];
-                let first = &lines[g[0]];
-                let step = last.y - line.y;
-                let size_ok = (line.size / last.size) > 0.85 && (line.size / last.size) < 1.18;
-                let spacing_ok = step > 0.8 * last.size && step < 2.2 * last.size;
-                let same_spacing = g.len() < 2 || {
-                    let before = &lines[g[g.len() - 2]];
-                    ((before.y - last.y) - step).abs() < 0.35 * last.size
-                };
-                let (left, right) = g.iter().fold((f64::MAX, f64::MIN), |(l, r), k| {
-                    (l.min(lines[*k].x), r.max(lines[*k].end))
-                });
-                let overlaps = line.x < right + last.size && line.end > left - last.size;
-                let lined_up = (line.x - first.x).abs() < 1.5 * last.size
-                    || ((line.x + line.end) * 0.5 - (first.x + first.end) * 0.5).abs() < 1.0 * last.size
-                    || (line.end - first.end).abs() < 1.0 * last.size;
-                // The next note in a numbered list is its own paragraph, even
-                // set at the same spacing as the one before it.
-                let next_item = starts_an_item(&line.text) && ends_a_sentence(&last.text);
-                let same_face = line.face == last.face; // WHAT: the same font and weight. WHY: a bold heading or a different style is its own paragraph
-                let (x0, x1) = (line.x.max(left), line.end.min(right)); // WHAT: where the line and the paragraph overlap along. WHY: a rule there separates them
-                let ruled = ruling.between_rows(line.y + 0.75 * line.size, last.y - 0.25 * last.size, x0.min(x1), x0.max(x1)); // WHAT: a rule between the paragraph's last line and this one. WHY: ruled rows of a table are cells
-                size_ok && spacing_ok && same_spacing && overlaps && lined_up && !next_item && same_face && !ruled // WHAT: every test passed. WHY: only then is it the same paragraph
-            });
-            match home {
-                Some(g) => g.push(i),
-                None => groups.push(vec![i]),
-            }
-        }
+        let lines = read_lines(runs, &members, along, up, &ruling); // WHAT: this direction's lines. WHY: grouped below
+        let groups = group_lines(&lines, &ruling); // WHAT: the lines gathered into paragraphs. WHY: each becomes one found paragraph
 
         for g in groups {
             let first = &lines[g[0]];
@@ -644,7 +671,7 @@ pub fn can_set(words: &str, had: &std::collections::HashSet<char>) -> bool {
 /// its name, on it or on the font inside it, and isn't among these. pdfium
 /// gives a cut-down font's name without its tag, so a name that is on the
 /// sheet both whole and cut down (a whole Arial put in by an earlier edit next
-/// to the drawing's own cut-down ArialMT) can't be told apart by name, and is
+/// to the drawing's own cut-down `ArialMT`) can't be told apart by name, and is
 /// left out too: a cut-down font is never trusted with letters it lacks.
 pub fn whole_fonts(file: &pdf::Document, page: u32) -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
@@ -835,10 +862,10 @@ impl crate::app::App {
             return;
         }
         let frame = doc.frame();
-        let to_screen = |p: [f64; 2]| { let s = frame.to_sheet(p); doc.view.to_screen([s[0] as f32, s[1] as f32]) }; // WHAT: PDF space to the screen. WHY: the editor is placed over the words as they are shown
+        let to_screen = |p: [f64; 2]| { let s = frame.to_sheet(p); doc.view.to_screen([narrow(s[0]), narrow(s[1])]) }; // WHAT: PDF space to the screen. WHY: the editor is placed over the words as they are shown
         let mut place = placement(&r.found, &to_screen, &|j| ctx.fonts(|f| f.layout_job(j))); // WHAT: where the editor goes and how its words are set. WHY: so the typed words sit over the sheet's
         if place.over { // WHAT: over the words. WHY: a size typed in the strip scales the editor with it
-            let k = (r.rewrite.size / r.found.size.max(0.1)) as f32; // WHAT: how much bigger it is now. WHY: the editor follows the size being set
+            let k = narrow(r.rewrite.size / r.found.size.max(0.1)); // WHAT: how much bigger it is now. WHY: the editor follows the size being set
             place.size *= k; // WHAT: the letters. WHY: the same
             place.spacing *= k; // WHAT: the spacing. WHY: the same
             place.line_height = place.line_height.map(|h| h * k); // WHAT: the lines. WHY: the same
@@ -1176,7 +1203,7 @@ mod tests {
         let mut runs = vec![run(0, "SHEET", 100.0, 512.0, 6.0), run(1, "TITLE", 150.0, 512.0, 6.0)]; // WHAT: the header row. WHY: bold in real sets; plain here, the rules alone must separate it
         let mut rules: Vec<Rule> = vec![[[95.0, 520.0], [300.0, 520.0]]]; // WHAT: the table's top. WHY: drawn above the header
         for (i, (sheet, title)) in [("S-001", "GENERAL NOTES"), ("S-101", "FOUNDATION PLAN"), ("S-201", "FRAMING PLAN")].iter().enumerate() { // WHAT: each row. WHY: three cells down each column
-            let y = 500.0 - 12.0 * i as f64; // WHAT: its baseline. WHY: 12 points a row
+            let y = 500.0 - 12.0 * f64::from(u8::try_from(i).expect("three rows")); // WHAT: its baseline. WHY: 12 points a row
             runs.push(run(2 + 2 * i, sheet, 100.0, y, 6.0)); // WHAT: the sheet number. WHY: the first column
             runs.push(run(3 + 2 * i, title, 150.0, y, 6.0)); // WHAT: the title. WHY: the second column
             rules.push([[95.0, y + 9.0], [300.0, y + 9.0]]); // WHAT: the rule above the row. WHY: what separates the cells
@@ -1184,7 +1211,7 @@ mod tests {
         rules.push([[145.0, 520.0], [145.0, 470.0]]); // WHAT: the rule between the columns. WHY: as drawn
         assert_eq!(paragraphs(&runs).len(), 2, "without the rules the columns run together"); // WHAT: the old reading. WHY: shows what the rules change
         let found = paragraphs_ruled(&runs, &rules); // WHAT: read with the rules. WHY: the fix
-        assert_eq!(found.len(), 8, "{:?}", found.iter().map(|f| f.text()).collect::<Vec<_>>()); // WHAT: one paragraph a cell. WHY: a cell is what somebody means to change
+        assert_eq!(found.len(), 8, "{:?}", found.iter().map(Found::text).collect::<Vec<_>>()); // WHAT: one paragraph a cell. WHY: a cell is what somebody means to change
         assert!(found.iter().any(|f| f.text() == "FOUNDATION PLAN")); // WHAT: a cell on its own. WHY: the same
     }
 
@@ -1192,7 +1219,7 @@ mod tests {
     fn the_editor_opens_with_the_sheets_own_line_breaks() { // WHAT: hand-broken lines kept. WHY: reflowing moved words nobody touched
         let found = paragraphs(&[run(0, "VERIFY ALL", 100.0, 500.0, 10.0), run(1, "DIMENSIONS IN FIELD", 100.0, 488.0, 10.0)]).remove(0); // WHAT: a note broken by hand, its first line short. WHY: CAD notes are broken where the drafter chose
         assert_eq!(Rewrite::of(&found).text, "VERIFY ALL\nDIMENSIONS IN FIELD"); // WHAT: the sheet's lines, one to a row. WHY: reflowing by width moved words between lines nobody touched
-        let measure = |s: &str| s.chars().count() as f64 * 5.0; // WHAT: five points a letter. WHY: a simple font for the sum
+        let measure = |s: &str| f64::from(u32::try_from(s.chars().count()).unwrap_or(u32::MAX)) * 5.0; // WHAT: five points a letter. WHY: a simple font for the sum
         assert_eq!(wrap(&Rewrite::of(&found).text, found.width, &measure), vec!["VERIFY ALL", "DIMENSIONS IN FIELD"]); // WHAT: written back as it was. WHY: an unchanged note is set back line for line
     }
 
@@ -1211,7 +1238,7 @@ mod tests {
         heading.font = "Helvetica-Bold".into(); // WHAT: its font. WHY: the same
         let runs = vec![heading, run(1, "1. ALL STEEL SHALL BE A992.", 100.0, 500.0, 10.0), run(2, "2. ALL BOLTS A325.", 100.0, 488.0, 10.0)]; // WHAT: the heading and two notes. WHY: at one spacing
         let found = paragraphs(&runs); // WHAT: read. WHY: checked
-        assert!(found.iter().any(|f| f.text() == "GENERAL NOTES"), "{:?}", found.iter().map(|f| f.text()).collect::<Vec<_>>()); // WHAT: the heading alone. WHY: a change to a note must never reflow its heading
+        assert!(found.iter().any(|f| f.text() == "GENERAL NOTES"), "{:?}", found.iter().map(Found::text).collect::<Vec<_>>()); // WHAT: the heading alone. WHY: a change to a note must never reflow its heading
     }
 
     #[test]
