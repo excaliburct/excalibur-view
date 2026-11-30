@@ -133,7 +133,8 @@ fn a_key(office: &Office, token: &str, purpose: &str, name: &str) -> String {
 }
 
 /// One MCP tool call: its text and whether it was an error.
-fn tool(office: &Office, token: &str, name: &str, arguments: &Value) -> (String, bool) { // WHAT: the tool's arguments, lent. WHY: only written into the request
+fn tool(office: &Office, token: &str, name: &str, arguments: &Value) -> (String, bool) {
+    // WHAT: the tool's arguments, lent. WHY: only written into the request
     let (status, answer) = ask(
         office,
         "POST",
@@ -661,7 +662,8 @@ fn no_key_administers_whoever_made_it_and_an_integration_key_otherwise_works_as_
             .send_bytes(b"--x--\r\n"); // WHAT: a form with nothing in it. WHY: the handler runs and asks who is asking.
         match answer {
             Err(ureq::Error::Status(403, r)) => {
-                assert_eq!(r.into_json::<Value>().unwrap()["error"], "key_not_allowed"); // WHAT: the refusal's reason. WHY: a key, not a person
+                assert_eq!(r.into_json::<Value>().unwrap()["error"], "key_not_allowed");
+                // WHAT: the refusal's reason. WHY: a key, not a person
             } // WHAT: refused as a key. WHY: tool chests and releases are administrators' alone.
             other => panic!("POST {path} with an integration key: {other:?}"), // WHAT: anything else. WHY: a key uploaded a chest or a release.
         }

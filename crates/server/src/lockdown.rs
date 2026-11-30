@@ -51,7 +51,8 @@ pub const PARENT_ONLY: &str = "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)"; // WHAT: the fo
 #[cfg(windows)]
 pub fn lock_parent(parent: &Path) {
     if let Err(e) = set(parent, PARENT_ONLY, false) {
-        tracing::warn!("could not limit who may change {} ({e})", parent.display()); // WHAT: said. WHY: whoever looks after the server can see it
+        tracing::warn!("could not limit who may change {} ({e})", parent.display());
+        // WHAT: said. WHY: whoever looks after the server can see it
     }
 }
 
@@ -69,24 +70,58 @@ pub fn lock_parent(parent: &Path) {
 pub fn set(path: &Path, sddl: &str, tree: bool) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt as _; // WHAT: UTF-16. WHY: Windows' W calls
     use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, TreeResetNamedSecurityInfoW, ProgressInvokeOnError, PROG_INVOKE_SETTING, SDDL_REVISION_1, SE_FILE_OBJECT};
-    use windows_sys::Win32::Security::{GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSID, UNPROTECTED_DACL_SECURITY_INFORMATION};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, ProgressInvokeOnError,
+        SetNamedSecurityInfoW, TreeResetNamedSecurityInfoW, PROG_INVOKE_SETTING, SDDL_REVISION_1,
+        SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::{
+        GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, ACL, DACL_SECURITY_INFORMATION,
+        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSID,
+        UNPROTECTED_DACL_SECURITY_INFORMATION,
+    };
     /// Counts each object Windows couldn't change, and carries on.
-    unsafe extern "system" fn failed(_name: windows_sys::core::PCWSTR, status: u32, _setting: *mut PROG_INVOKE_SETTING, args: *const core::ffi::c_void, _set: windows_sys::core::BOOL) {
+    unsafe extern "system" fn failed(
+        _name: windows_sys::core::PCWSTR,
+        status: u32,
+        _setting: *mut PROG_INVOKE_SETTING,
+        args: *const core::ffi::c_void,
+        _set: windows_sys::core::BOOL,
+    ) {
         if status != 0 && !args.is_null() {
             // SAFETY: `args` is the counter below, alive for the whole call that invokes this.
-            unsafe { (*args.cast::<std::sync::atomic::AtomicUsize>()).fetch_add(1, std::sync::atomic::Ordering::Relaxed) }; // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage -- reviewed Windows FFI: counting a file that couldn't be changed
+            unsafe {
+                (*args.cast::<std::sync::atomic::AtomicUsize>())
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            }; // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage -- reviewed Windows FFI: counting a file that couldn't be changed
         }
     }
-    let text: Vec<u16> = std::ffi::OsStr::new(sddl).encode_wide().chain(std::iter::once(0)).collect(); // WHAT: the SDDL. WHY: as Windows takes it
-    let mut name: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect(); // WHAT: the folder. WHY: likewise
+    let text: Vec<u16> = std::ffi::OsStr::new(sddl)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect(); // WHAT: the SDDL. WHY: as Windows takes it
+    let mut name: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect(); // WHAT: the folder. WHY: likewise
     let missed = std::sync::atomic::AtomicUsize::new(0); // WHAT: files passed over. WHY: said
-    // SAFETY: every pointer is to a live local; the owner and DACL point into the descriptor Windows allocates, which is freed
-    // once after the call that copies them; the callback gets only the counter, alive for the whole call.
-    let code = unsafe { // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage -- reviewed Windows FFI: a folder's owner and DACL set in one call
+                                                         // SAFETY: every pointer is to a live local; the owner and DACL point into the descriptor Windows allocates, which is freed
+                                                         // once after the call that copies them; the callback gets only the counter, alive for the whole call.
+    let code = unsafe {
+        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage -- reviewed Windows FFI: a folder's owner and DACL set in one call
         let mut descriptor: *mut core::ffi::c_void = std::ptr::null_mut(); // WHAT: filled by Windows. WHY: the parsed SDDL
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(text.as_ptr(), SDDL_REVISION_1, &mut descriptor, std::ptr::null_mut()) == 0 {
-            return Err(format!("the permissions don't read ({})", std::io::Error::last_os_error())); // WHAT: refused. WHY: never set half
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            return Err(format!(
+                "the permissions don't read ({})",
+                std::io::Error::last_os_error()
+            )); // WHAT: refused. WHY: never set half
         }
         let (mut owner, mut defaulted): (PSID, i32) = (std::ptr::null_mut(), 0); // WHAT: filled by Windows. WHY: the owner
         let (mut present, mut dacl) = (0i32, std::ptr::null_mut::<ACL>()); // WHAT: filled by Windows. WHY: the DACL
@@ -95,22 +130,75 @@ pub fn set(path: &Path, sddl: &str, tree: bool) -> Result<(), String> {
         let code = if owner.is_null() || present == 0 || dacl.is_null() {
             87 // WHAT: ERROR_INVALID_PARAMETER. WHY: never an empty grant or no owner
         } else {
-            match SetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), dacl, std::ptr::null()) { // WHAT: the folder's protected DACL first, in one write; Windows passes the inheritable entries on to everything inside, each in one write. WHY: never a moment without entries; the owner's own right to change the DACL is enough for this, where changing the owner first needs a privilege (found by the Windows end-to-end test, 2026-11-13)
-                0 => SetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, owner, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()), // WHAT: then the owner. WHY: administrators now have full control, which includes taking ownership
+            match SetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                dacl,
+                std::ptr::null(),
+            ) {
+                // WHAT: the folder's protected DACL first, in one write; Windows passes the inheritable entries on to everything inside, each in one write. WHY: never a moment without entries; the owner's own right to change the DACL is enough for this, where changing the owner first needs a privilege (found by the Windows end-to-end test, 2026-11-13)
+                0 => SetNamedSecurityInfoW(
+                    name.as_ptr(),
+                    SE_FILE_OBJECT,
+                    OWNER_SECURITY_INFORMATION,
+                    owner,
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                ), // WHAT: then the owner. WHY: administrators now have full control, which includes taking ownership
                 failed => failed, // WHAT: Windows' reason. WHY: said by the caller
             }
         };
         if code == 0 && tree {
             let mut empty: *mut core::ffi::c_void = std::ptr::null_mut(); // WHAT: filled by Windows. WHY: a DACL with no entries of its own
-            let none: Vec<u16> = std::ffi::OsStr::new("D:").encode_wide().chain(std::iter::once(0)).collect(); // WHAT: an empty, present DACL. WHY: each thing inside keeps only what it inherits
-            if ConvertStringSecurityDescriptorToSecurityDescriptorW(none.as_ptr(), SDDL_REVISION_1, &mut empty, std::ptr::null_mut()) != 0 {
-                let (mut empty_present, mut empty_dacl, mut empty_defaulted) = (0i32, std::ptr::null_mut::<ACL>(), 0i32); // WHAT: filled by Windows. WHY: the empty DACL
-                GetSecurityDescriptorDacl(empty, &mut empty_present, &mut empty_dacl, &mut empty_defaulted);
+            let none: Vec<u16> = std::ffi::OsStr::new("D:")
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect(); // WHAT: an empty, present DACL. WHY: each thing inside keeps only what it inherits
+            if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                none.as_ptr(),
+                SDDL_REVISION_1,
+                &mut empty,
+                std::ptr::null_mut(),
+            ) != 0
+            {
+                let (mut empty_present, mut empty_dacl, mut empty_defaulted) =
+                    (0i32, std::ptr::null_mut::<ACL>(), 0i32); // WHAT: filled by Windows. WHY: the empty DACL
+                GetSecurityDescriptorDacl(
+                    empty,
+                    &mut empty_present,
+                    &mut empty_dacl,
+                    &mut empty_defaulted,
+                );
                 for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
-                    let mut inside: Vec<u16> = entry.path().as_os_str().encode_wide().chain(std::iter::once(0)).collect(); // WHAT: one thing inside. WHY: reset with all below it
-                    let reset = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION; // WHAT: owner, and a DACL that inherits. WHY: only what the folder passes on
-                    if TreeResetNamedSecurityInfoW(inside.as_mut_ptr(), SE_FILE_OBJECT, reset, owner, std::ptr::null_mut(), empty_dacl, std::ptr::null(), 0, Some(failed), ProgressInvokeOnError, (&raw const missed).cast()) != 0 {
-                        missed.fetch_add(1, std::sync::atomic::Ordering::Relaxed); // WHAT: counted. WHY: said below
+                    let mut inside: Vec<u16> = entry
+                        .path()
+                        .as_os_str()
+                        .encode_wide()
+                        .chain(std::iter::once(0))
+                        .collect(); // WHAT: one thing inside. WHY: reset with all below it
+                    let reset = OWNER_SECURITY_INFORMATION
+                        | DACL_SECURITY_INFORMATION
+                        | UNPROTECTED_DACL_SECURITY_INFORMATION; // WHAT: owner, and a DACL that inherits. WHY: only what the folder passes on
+                    if TreeResetNamedSecurityInfoW(
+                        inside.as_mut_ptr(),
+                        SE_FILE_OBJECT,
+                        reset,
+                        owner,
+                        std::ptr::null_mut(),
+                        empty_dacl,
+                        std::ptr::null(),
+                        0,
+                        Some(failed),
+                        ProgressInvokeOnError,
+                        (&raw const missed).cast(),
+                    ) != 0
+                    {
+                        missed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        // WHAT: counted. WHY: said below
                     } // WHAT: its own entries and those below it taken away, each written once with what it inherits. WHY: an entry an account wrote on its own file goes
                 }
                 LocalFree(empty); // WHAT: let go. WHY: Windows copied it
@@ -121,9 +209,19 @@ pub fn set(path: &Path, sddl: &str, tree: bool) -> Result<(), String> {
     };
     let passed_over = missed.load(std::sync::atomic::Ordering::Relaxed); // WHAT: how many weren't changed. WHY: said
     if passed_over > 0 {
-        tracing::warn!("{passed_over} files in {} could not be made the system's and administrators' only", path.display()); // WHAT: said. WHY: someone should look
+        tracing::warn!(
+            "{passed_over} files in {} could not be made the system's and administrators' only",
+            path.display()
+        ); // WHAT: said. WHY: someone should look
     }
-    if code == 0 { Ok(()) } else { Err(format!("Windows said {}", std::io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(i32::MAX)))) } // WHAT: done, or why not. WHY: said by the caller
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "Windows said {}",
+            std::io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(i32::MAX))
+        ))
+    } // WHAT: done, or why not. WHY: said by the caller
 }
 
 /// Whether `name`, a file directly in the service's folder, is one the
@@ -144,7 +242,10 @@ pub fn planted(name: &str, program: &str) -> bool {
 #[cfg(windows)]
 pub fn lock_down(folder: &Path) {
     match set(folder, SERVICE_ONLY, true) {
-        Ok(()) => tracing::info!("{} is the system's and administrators' only", folder.display()), // WHAT: said. WHY: the log shows it was done.
+        Ok(()) => tracing::info!(
+            "{} is the system's and administrators' only",
+            folder.display()
+        ), // WHAT: said. WHY: the log shows it was done.
         Err(e) => tracing::warn!("could not limit who may use {} ({e})", folder.display()), // WHAT: said. WHY: the folder keeps whatever permissions it had; whoever looks after the server can see it.
     }
     let program = crate::winsvc::PROGRAM; // WHAT: the service's own file name. WHY: its `.local` folder is looked for.
@@ -179,7 +280,10 @@ mod tests {
     #[test]
     fn the_service_folder_is_the_system_s_and_administrators_only_and_its_parent_alone() {
         assert_eq!(SERVICE_ONLY, "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", "owned by administrators, protected, the system and administrators passed on to everything"); // WHAT: exactly this. WHY: nobody else, nothing from ProgramData
-        assert_eq!(PARENT_ONLY, "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)", "the folder above, itself only"); // WHAT: exactly this. WHY: what is inside keeps its own
+        assert_eq!(
+            PARENT_ONLY, "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)",
+            "the folder above, itself only"
+        ); // WHAT: exactly this. WHY: what is inside keeps its own
         for sddl in [SERVICE_ONLY, PARENT_ONLY] {
             assert!(sddl.contains("D:P("), "protected: {sddl}"); // WHAT: nothing inherited. WHY: ProgramData lets every account read and add files
             assert_eq!(sddl.matches("(A;").count(), 2, "two entries: {sddl}"); // WHAT: the two. WHY: nobody else

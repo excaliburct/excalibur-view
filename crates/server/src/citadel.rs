@@ -83,7 +83,10 @@ struct Version {
 
 /// Whether `v` reads as a version: digits and dots, a few dozen at most.
 fn plain_version(v: &str) -> bool {
-    !v.is_empty() && v.len() <= 32 && v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_digit() || c == '.') // WHAT: like 1.0.2. WHY: anything else isn't Citadel's answer, and is never shown
+    !v.is_empty()
+        && v.len() <= 32
+        && v.starts_with(|c: char| c.is_ascii_digit())
+        && v.chars().all(|c| c.is_ascii_digit() || c == '.') // WHAT: like 1.0.2. WHY: anything else isn't Citadel's answer, and is never shown
 }
 
 /// Reads an answer as Citadel Server's version, or `None`.
@@ -111,16 +114,30 @@ pub fn look_at(address: &str, pin: Option<&str>) -> (Seen, Option<String>) {
     let seen = check.seen(); // WHAT: the certificate's pin, if the handshake got that far. WHY: kept or compared
     if let (Some(p), Some(s)) = (pin, seen.as_deref()) {
         if p != s {
-            return (Seen::CertificateChanged { seen: s.to_string() }, None); // WHAT: another certificate, whatever else happened. WHY: reported, never believed
+            return (
+                Seen::CertificateChanged {
+                    seen: s.to_string(),
+                },
+                None,
+            ); // WHAT: another certificate, whatever else happened. WHY: reported, never believed
         }
     }
     let response = match asked {
         Ok(r) => r,
-        Err(hub::web::ureq::Error::Transport(t)) if seen.is_none() && t.kind() == hub::web::ureq::ErrorKind::ConnectionFailed => return (Seen::NotFound, None), // WHAT: nobody on the port, before any certificate. WHY: not running here
+        Err(hub::web::ureq::Error::Transport(t))
+            if seen.is_none() && t.kind() == hub::web::ureq::ErrorKind::ConnectionFailed =>
+        {
+            return (Seen::NotFound, None)
+        } // WHAT: nobody on the port, before any certificate. WHY: not running here
         Err(_) => return (Seen::NotAnswering, None), // WHAT: something there, no good answer. WHY: starting, stuck, or not Citadel
     };
     let mut body = String::new();
-    if response.into_reader().take(LARGEST).read_to_string(&mut body).is_err() {
+    if response
+        .into_reader()
+        .take(LARGEST)
+        .read_to_string(&mut body)
+        .is_err()
+    {
         return (Seen::NotAnswering, None); // WHAT: an answer that doesn't read. WHY: not Citadel's
     }
     match version_in(&body) {
@@ -135,15 +152,27 @@ pub fn look_at(address: &str, pin: Option<&str>) -> (Seen, Option<String>) {
 /// Looks once at this machine's Citadel Server, keeps the pin on the first
 /// good answer, and notes what was seen.
 pub fn look(server: &Server) -> Seen {
-    let pin = server.store.setting(PIN).ok().flatten().filter(|p| !p.is_empty()); // WHAT: the pin kept, if any. WHY: compared on every look
-    let (seen, keep) = look_at(&format!("https://127.0.0.1:{PORT}/api/version"), pin.as_deref()); // WHAT: this machine only. WHY: Citadel runs alongside, never elsewhere
+    let pin = server
+        .store
+        .setting(PIN)
+        .ok()
+        .flatten()
+        .filter(|p| !p.is_empty()); // WHAT: the pin kept, if any. WHY: compared on every look
+    let (seen, keep) = look_at(
+        &format!("https://127.0.0.1:{PORT}/api/version"),
+        pin.as_deref(),
+    ); // WHAT: this machine only. WHY: Citadel runs alongside, never elsewhere
     if let Some(new) = keep {
         if server.store.set_setting(PIN, &new).is_ok() {
-            tracing::info!("Citadel Server found on this machine; its certificate is pinned"); // WHAT: noted in the log. WHY: the moment the pin was kept
+            tracing::info!("Citadel Server found on this machine; its certificate is pinned");
+            // WHAT: noted in the log. WHY: the moment the pin was kept
         }
     }
     if let Seen::CertificateChanged { seen } = &seen {
-        tracing::warn!("something on Citadel's port shows another certificate ({}…); not believed", &seen[..16.min(seen.len())]); // WHAT: a warning with the start of the pin. WHY: a person compares it with Citadel Server's own
+        tracing::warn!(
+            "something on Citadel's port shows another certificate ({}…); not believed",
+            &seen[..16.min(seen.len())]
+        ); // WHAT: a warning with the start of the pin. WHY: a person compares it with Citadel Server's own
     }
     if let Ok(mut last) = LAST.lock() {
         *last = Some(seen.clone()); // WHAT: kept for the reports. WHY: they read it
@@ -155,19 +184,27 @@ pub fn look(server: &Server) -> Seen {
 /// pin, so the next look keeps the certificate that answers then. For after
 /// Citadel Server was reinstalled, or when something else answered on its
 /// port first. Administrators signed in only; the log says who.
-pub(crate) async fn forget_pin(axum::extract::State(server): axum::extract::State<Shared>, headers: axum::http::HeaderMap) -> crate::api::Answer<axum::Json<serde_json::Value>> {
+pub(crate) async fn forget_pin(
+    axum::extract::State(server): axum::extract::State<Shared>,
+    headers: axum::http::HeaderMap,
+) -> crate::api::Answer<axum::Json<serde_json::Value>> {
     let who = crate::api::administrator(&server, &headers)?; // WHAT: an administrator signed in, never a key. WHY: re-pinning decides which server is believed
     if !crate::office::licensed(&server).contains(&hub::license::Module::Citadel) {
         return Err(crate::api::Denied::missing("Citadel part on this server")); // WHAT: 404 without the part. WHY: nothing is looked at, or pinned, on an office that doesn't run Citadel
     }
-    server.store.set_setting(PIN, "").map_err(|e| crate::api::Denied::broke("forget Citadel's pin", e))?; // WHAT: no pin kept. WHY: the next look keeps the one that answers
+    server
+        .store
+        .set_setting(PIN, "")
+        .map_err(|e| crate::api::Denied::broke("forget Citadel's pin", e))?; // WHAT: no pin kept. WHY: the next look keeps the one that answers
     if let Ok(mut last) = LAST.lock() {
         *last = None; // WHAT: nothing seen yet. WHY: the parts list says "looking" until the next look
     }
     tracing::warn!("Citadel Server's certificate pin was forgotten by {}; the next look keeps the one that answers", who.email); // WHAT: in the log, by name. WHY: who chose to trust a new certificate
     let server = server.clone();
     let _ = tokio::task::spawn_blocking(move || look(&server)).await; // WHAT: looks now. WHY: the administrator sees the result at once
-    Ok(axum::Json(serde_json::json!({ "state": last().map_or("looking", |s| s.state()) })))
+    Ok(axum::Json(
+        serde_json::json!({ "state": last().map_or("looking", |s| s.state()) }),
+    ))
 }
 
 /// Looks at Citadel every [`LOOK_EVERY`] while the licence switches it on.
@@ -187,11 +224,25 @@ mod tests {
 
     #[test]
     fn only_a_plain_version_is_read_from_the_answer() {
-        assert_eq!(version_in(r#"{"version":"1.0.2","wave":null}"#).as_deref(), Some("1.0.2"));
-        for odd in [r#"{"version":""}"#, r#"{"version":"<script>"}"#, r#"{"version":"1.0.2; drop"}"#, "{}", "not json", r#"{"version":7}"#] {
+        assert_eq!(
+            version_in(r#"{"version":"1.0.2","wave":null}"#).as_deref(),
+            Some("1.0.2")
+        );
+        for odd in [
+            r#"{"version":""}"#,
+            r#"{"version":"<script>"}"#,
+            r#"{"version":"1.0.2; drop"}"#,
+            "{}",
+            "not json",
+            r#"{"version":7}"#,
+        ] {
             assert_eq!(version_in(odd), None, "{odd}");
         }
-        assert_eq!(version_in(&format!(r#"{{"version":"{}"}}"#, "1".repeat(33))), None, "too long to be a version");
+        assert_eq!(
+            version_in(&format!(r#"{{"version":"{}"}}"#, "1".repeat(33))),
+            None,
+            "too long to be a version"
+        );
     }
 
     #[test]
@@ -216,22 +267,44 @@ mod tests {
         use hub::pinned::testing::{impostor, serve_once};
         let (address, pin) = serve_once(21, r#"{"version":"1.0.2","wave":null}"#); // WHAT: a Citadel Server, as it answers. WHY: the first look
         let (seen, keep) = look_at(&address, None);
-        assert_eq!(seen, Seen::Running { version: "1.0.2".into() });
-        assert_eq!(keep.as_deref(), Some(pin.as_str()), "its pin is kept from the first good answer");
+        assert_eq!(
+            seen,
+            Seen::Running {
+                version: "1.0.2".into()
+            }
+        );
+        assert_eq!(
+            keep.as_deref(),
+            Some(pin.as_str()),
+            "its pin is kept from the first good answer"
+        );
 
         let (again, _) = serve_once(21, r#"{"version":"1.0.3"}"#); // WHAT: the same server, updated. WHY: the pin still matches
         let (seen, keep) = look_at(&again, Some(&pin));
-        assert_eq!(seen, Seen::Running { version: "1.0.3".into() });
+        assert_eq!(
+            seen,
+            Seen::Running {
+                version: "1.0.3".into()
+            }
+        );
         assert_eq!(keep, None, "a kept pin is never replaced");
 
         let (other, other_pin) = serve_once(22, r#"{"version":"9.9.9"}"#); // WHAT: something else on the port. WHY: a reinstall, or an impostor
         let (seen, keep) = look_at(&other, Some(&pin));
-        assert_eq!(seen, Seen::CertificateChanged { seen: other_pin }, "never believed");
+        assert_eq!(
+            seen,
+            Seen::CertificateChanged { seen: other_pin },
+            "never believed"
+        );
         assert_eq!(keep, None);
 
         let copied = impostor(21, 23); // WHAT: Citadel's certificate without its key. WHY: the pin matches; only the signature can refuse it
         let (seen, _) = look_at(&copied, Some(&pin));
-        assert_eq!(seen, Seen::NotAnswering, "a copied certificate never answers as Citadel");
+        assert_eq!(
+            seen,
+            Seen::NotAnswering,
+            "a copied certificate never answers as Citadel"
+        );
     }
 
     #[test]
@@ -244,11 +317,30 @@ mod tests {
 
     #[test]
     fn states_are_the_words_the_board_reads() {
-        assert_eq!(Seen::Running { version: "1.0.2".into() }.state(), "running");
-        assert_eq!(Seen::Running { version: "1.0.2".into() }.version().as_deref(), Some("1.0.2"));
+        assert_eq!(
+            Seen::Running {
+                version: "1.0.2".into()
+            }
+            .state(),
+            "running"
+        );
+        assert_eq!(
+            Seen::Running {
+                version: "1.0.2".into()
+            }
+            .version()
+            .as_deref(),
+            Some("1.0.2")
+        );
         assert_eq!(Seen::NotFound.state(), "not-found");
         assert_eq!(Seen::NotAnswering.state(), "not-answering");
-        assert_eq!(Seen::CertificateChanged { seen: "a".repeat(64) }.state(), "certificate-changed");
+        assert_eq!(
+            Seen::CertificateChanged {
+                seen: "a".repeat(64)
+            }
+            .state(),
+            "certificate-changed"
+        );
         assert_eq!(Seen::NotFound.version(), None);
     }
 }

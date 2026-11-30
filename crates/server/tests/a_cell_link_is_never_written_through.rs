@@ -23,8 +23,15 @@ fn places(what: &str) -> (PathBuf, PathBuf, PathBuf) {
 fn a_cell_owned_state_link_never_redirects_the_systems_write() {
     let (base, data, victim) = places("state"); // WHAT: the reviewer's setup. WHY: ported as it was
     std::os::unix::fs::symlink(&victim, data.join("state")).unwrap(); // WHAT: the cell replaces state\ with a link (a junction on Windows). WHY: the attack
-    assert!(hyperview_server::cell::give_the_cell_the_office_key(&data, Some("k")).is_err(), "refused, so the cell isn't started"); // WHAT: refused. WHY: the review's medium
-    assert_eq!(std::fs::read_to_string(victim.join("settings.json")).unwrap(), r#"{"theirs":true}"#, "nothing outside the cell's folder was written"); // WHAT: untouched. WHY: the guard
+    assert!(
+        hyperview_server::cell::give_the_cell_the_office_key(&data, Some("k")).is_err(),
+        "refused, so the cell isn't started"
+    ); // WHAT: refused. WHY: the review's medium
+    assert_eq!(
+        std::fs::read_to_string(victim.join("settings.json")).unwrap(),
+        r#"{"theirs":true}"#,
+        "nothing outside the cell's folder was written"
+    ); // WHAT: untouched. WHY: the guard
     let _ = std::fs::remove_dir_all(&base); // WHAT: tidied. WHY: a test leaves nothing
 }
 
@@ -33,9 +40,17 @@ fn a_settings_file_that_is_a_link_is_never_read_or_written_through() {
     for name in ["settings.json", "settings.json.previous"] {
         let (base, data, victim) = places("file"); // WHAT: a fresh setup each time. WHY: one link at a time
         std::fs::create_dir_all(data.join("state")).unwrap(); // WHAT: a real state\. WHY: only the file is a link
-        std::os::unix::fs::symlink(victim.join("settings.json"), data.join("state").join(name)).unwrap(); // WHAT: the file made a link to somewhere else. WHY: the attack on the file itself
-        assert!(hyperview_server::cell::give_the_cell_the_office_key(&data, Some("k")).is_err(), "{name}: refused"); // WHAT: refused. WHY: never through a link
-        assert_eq!(std::fs::read_to_string(victim.join("settings.json")).unwrap(), r#"{"theirs":true}"#, "{name}: untouched"); // WHAT: untouched. WHY: the guard
+        std::os::unix::fs::symlink(victim.join("settings.json"), data.join("state").join(name))
+            .unwrap(); // WHAT: the file made a link to somewhere else. WHY: the attack on the file itself
+        assert!(
+            hyperview_server::cell::give_the_cell_the_office_key(&data, Some("k")).is_err(),
+            "{name}: refused"
+        ); // WHAT: refused. WHY: never through a link
+        assert_eq!(
+            std::fs::read_to_string(victim.join("settings.json")).unwrap(),
+            r#"{"theirs":true}"#,
+            "{name}: untouched"
+        ); // WHAT: untouched. WHY: the guard
         let _ = std::fs::remove_dir_all(&base); // WHAT: tidied. WHY: a test leaves nothing
     }
 }
@@ -44,7 +59,15 @@ fn a_settings_file_that_is_a_link_is_never_read_or_written_through() {
 fn a_fresh_cell_gets_its_state_folder_and_the_office_key() {
     let (base, data, _) = places("fresh"); // WHAT: a cell with no state\ yet. WHY: its first start
     hyperview_server::cell::give_the_cell_the_office_key(&data, Some("k")).unwrap(); // WHAT: written. WHY: the ordinary case still works
-    assert!(std::fs::read_to_string(data.join("state").join("settings.json")).unwrap().contains("fleetKeySha256"), "the office's key is there"); // WHAT: written. WHY: the cell's admin routes open only to it
-    assert!(!data.join("state").join("settings.json.previous").exists(), "no fallback copy is made where there was none"); // WHAT: none. WHY: only an existing one is rewritten
+    assert!(
+        std::fs::read_to_string(data.join("state").join("settings.json"))
+            .unwrap()
+            .contains("fleetKeySha256"),
+        "the office's key is there"
+    ); // WHAT: written. WHY: the cell's admin routes open only to it
+    assert!(
+        !data.join("state").join("settings.json.previous").exists(),
+        "no fallback copy is made where there was none"
+    ); // WHAT: none. WHY: only an existing one is rewritten
     let _ = std::fs::remove_dir_all(&base); // WHAT: tidied. WHY: a test leaves nothing
 }

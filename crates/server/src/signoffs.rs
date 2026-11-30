@@ -182,7 +182,8 @@ fn asked_for(
         ))); // WHAT: refused. WHY: past any real form.
     }
     let mut ready = Vec::with_capacity(asked.len()); // WHAT: every line, checked. WHY: all are checked before any is written.
-    for one in asked { // WHAT: each line asked for. WHY: all are checked before any is written
+    for one in asked {
+        // WHAT: each line asked for. WHY: all are checked before any is written
         let page = match one.page {
             Some(p) if p >= 10_000 => {
                 return Err(Denied::wrong(
@@ -303,7 +304,11 @@ fn role_of(server: &Shared, id: &str) -> Answer<String> {
         .store
         .with(|db| {
             Ok(db
-                .query_row("SELECT kind FROM signoffs WHERE id = ?1", params![id], |r| r.get(0))
+                .query_row(
+                    "SELECT kind FROM signoffs WHERE id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
                 .optional()?)
         })
         .map_err(|e| Denied::broke("find that sign-off", e))?
@@ -479,7 +484,13 @@ pub async fn changes(
                 "SELECT {COLUMNS} FROM signoffs WHERE seq > ?1 ORDER BY seq LIMIT ?2"
             ))?; // WHAT: changes after `since`, oldest first. WHY: applied in order.
             let lines = q
-                .query_map(params![since.since.max(0), crate::store::int::of_index(CHANGES_PAGE * 4)], row)? // WHAT: changes after `since`, four pages at most. WHY: the limit written as SQLite keeps it
+                .query_map(
+                    params![
+                        since.since.max(0),
+                        crate::store::int::of_index(CHANGES_PAGE * 4)
+                    ],
+                    row,
+                )? // WHAT: changes after `since`, four pages at most. WHY: the limit written as SQLite keeps it
                 .collect::<rusqlite::Result<Vec<_>>>()?; // WHAT: read. WHY: a page, with room for lines this caller may not reach.
             Ok(lines)
         })
@@ -560,13 +571,17 @@ fn pixel(v: f64) -> i32 {
 /// The signature drawn, as a PNG: 400 by 140, one grey byte a pixel.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn drawn(strokes: &[Vec<[f64; 2]>]) -> Vec<u8> {
-    let (w, h) = (usize::try_from(pixel(PAD.0)).unwrap_or(0), usize::try_from(pixel(PAD.1)).unwrap_or(0)); // WHAT: the pad's size in pixels. WHY: one unit, one pixel.
+    let (w, h) = (
+        usize::try_from(pixel(PAD.0)).unwrap_or(0),
+        usize::try_from(pixel(PAD.1)).unwrap_or(0),
+    ); // WHAT: the pad's size in pixels. WHY: one unit, one pixel.
     let mut ink = vec![255u8; w * h]; // WHAT: white. WHY: black ink goes on it.
     let mut dot = |x: f64, y: f64| {
         for dy in -1i32..=1 {
             for dx in -1i32..=1 {
                 let (px, py) = (pixel(x.round()) + dx, pixel(y.round()) + dy); // WHAT: a 3-pixel pen. WHY: a finger's line, readable printed small.
-                if let (Ok(px), Ok(py)) = (usize::try_from(px), usize::try_from(py)) { // WHAT: only a pixel at or past the pad's corner. WHY: a negative one is off the pad, as the `>= 0` checks said
+                if let (Ok(px), Ok(py)) = (usize::try_from(px), usize::try_from(py)) {
+                    // WHAT: only a pixel at or past the pad's corner. WHY: a negative one is off the pad, as the `>= 0` checks said
                     if px < w && py < h {
                         ink[py * w + px] = 0; // WHAT: inked. WHY: inside the pad only.
                     }
@@ -620,7 +635,8 @@ pub fn png_gray(w: usize, h: usize, pixels: &[u8]) -> Vec<u8> {
     out
 }
 
-fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) { // WHAT: the chunk's four-letter kind, by value. WHY: four bytes are cheaper copied than pointed at
+fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+    // WHAT: the chunk's four-letter kind, by value. WHY: four bytes are cheaper copied than pointed at
     out.extend_from_slice(&u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes()); // WHAT: its length. WHY: PNG's chunk layout; a signature's data is far under 4 GB
     out.extend_from_slice(&kind); // WHAT: its kind. WHY: PNG's chunk layout
     out.extend_from_slice(data);

@@ -265,7 +265,6 @@ fn count_f32(count: usize) -> f32 {
 
 /// Works out where the editor goes for a paragraph. `to_screen` takes a point
 /// in PDF space to the screen; `layout` lays out words in the window's fonts. // WHAT: the placement sums. WHY: kept apart from the window so a test can check them with real fonts
-
 pub fn placement(
     found: &Found,
     to_screen: &dyn Fn([f64; 2]) -> egui::Pos2,
@@ -518,6 +517,9 @@ fn group_lines(lines: &[Line], ruling: &Ruling) -> Vec<Vec<usize>> {
 /// The paragraphs on a page, from its pieces of text and the straight lines
 /// drawn on it: no line or paragraph crosses a ruled line, and a change of
 /// font or weight starts a new paragraph. // WHAT: grouping that respects tables and headings. WHY: a schedule's column, header and all, came up as one paragraph and would be reflowed as one
+///
+/// # Panics
+/// Never for the groups `group_lines` makes: each holds at least one line and each line at least one run, so the first-element reads cannot fail.
 pub fn paragraphs_ruled(runs: &[Run], rules: &[Rule]) -> Vec<Found> {
     // Each direction on its own: a sheet can have notes running three ways.
     let mut directions: Vec<([f64; 2], Vec<usize>)> = Vec::new();

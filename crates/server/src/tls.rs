@@ -44,8 +44,10 @@ pub const KEY: &str = "tls-key.pem"; // WHAT: the private key. WHY: readable by 
 pub fn server_config(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::ServerConfig>, String> {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-    let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes()).map_err(|_| "the certificate file is damaged".to_string())?; // WHAT: the certificate read. WHY: shown in every handshake
-    let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).map_err(|_| "the key file is damaged".to_string())?; // WHAT: the key read. WHY: signs every handshake
+    let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes())
+        .map_err(|_| "the certificate file is damaged".to_string())?; // WHAT: the certificate read. WHY: shown in every handshake
+    let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
+        .map_err(|_| "the key file is damaged".to_string())?; // WHAT: the key read. WHY: signs every handshake
     let provider = Arc::new(rustls::crypto::ring::default_provider()); // WHAT: the same crypto the client uses. WHY: one implementation to trust
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -65,8 +67,10 @@ pub fn server_config(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::Server
 /// Refused, in words a person can act on, when it can't be done.
 pub fn pin(cert_pem: &str) -> Result<String, String> {
     use rustls::pki_types::pem::PemObject;
-    let der = rustls::pki_types::CertificateDer::from_pem_slice(cert_pem.as_bytes()).map_err(|_| "the certificate file is damaged".to_string())?; // WHAT: the certificate's DER. WHY: the pin is read from it
-    hub::pinned::pin_of(der.as_ref()).ok_or_else(|| "the certificate file is damaged".to_string()) // WHAT: SHA-256 of the SPKI. WHY: the same rule as Citadel's pin
+    let der = rustls::pki_types::CertificateDer::from_pem_slice(cert_pem.as_bytes())
+        .map_err(|_| "the certificate file is damaged".to_string())?; // WHAT: the certificate's DER. WHY: the pin is read from it
+    hub::pinned::pin_of(der.as_ref()).ok_or_else(|| "the certificate file is damaged".to_string())
+    // WHAT: SHA-256 of the SPKI. WHY: the same rule as Citadel's pin
 }
 
 /// The certificate's fingerprint (SHA-256 of the whole certificate), as
@@ -79,9 +83,15 @@ pub fn pin(cert_pem: &str) -> Result<String, String> {
 pub fn fingerprint(cert_pem: &str) -> Result<String, String> {
     use rustls::pki_types::pem::PemObject;
     use sha2::Digest;
-    let der = rustls::pki_types::CertificateDer::from_pem_slice(cert_pem.as_bytes()).map_err(|_| "the certificate file is damaged".to_string())?; // WHAT: the certificate's DER. WHY: CAD fingerprints all of it
+    let der = rustls::pki_types::CertificateDer::from_pem_slice(cert_pem.as_bytes())
+        .map_err(|_| "the certificate file is damaged".to_string())?; // WHAT: the certificate's DER. WHY: CAD fingerprints all of it
     let hex = crate::store::hex(&sha2::Sha256::digest(der.as_ref())); // WHAT: its SHA-256. WHY: what CAD compares
-    Ok(hex.as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).to_uppercase()).collect::<Vec<_>>().join(" ")) // WHAT: in groups of four, upper case. WHY: exactly as CAD shows it
+    Ok(hex
+        .as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).to_uppercase())
+        .collect::<Vec<_>>()
+        .join(" ")) // WHAT: in groups of four, upper case. WHY: exactly as CAD shows it
 }
 
 /// The first byte of every TLS connection: a handshake record.
@@ -160,7 +170,8 @@ pub async fn serve(
                 return; // WHAT: nothing sent in time, or a broken socket. WHY: dropped, its slot given back
             };
             if n == 1 && first[0] == TLS_HANDSHAKE {
-                let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE, acceptor.accept(tcp)).await else {
+                let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE, acceptor.accept(tcp)).await
+                else {
                     return; // WHAT: a failed or stalled handshake. WHY: dropped, its slot given back
                 };
                 answer(tls, peer, router, watcher).await; // WHAT: HTTPS. WHY: sign-ins and drawings encrypted
@@ -184,7 +195,7 @@ async fn refuse_plain(mut tcp: tokio::net::TcpStream) {
                 return; // WHAT: the socket broke. WHY: nothing more to say
             }
             match tcp.try_write(rest) {
-                Ok(0) => return, // WHAT: closed by the other side. WHY: done
+                Ok(0) => return,            // WHAT: closed by the other side. WHY: done
                 Ok(n) => rest = &rest[n..], // WHAT: that much sent. WHY: the rest next
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {} // WHAT: not ready after all. WHY: wait again
                 Err(_) => return, // WHAT: any other error. WHY: nothing more to say
@@ -208,15 +219,21 @@ async fn refuse_plain(mut tcp: tokio::net::TcpStream) {
 }
 
 /// One connection's requests answered by `router`, over whatever it is.
-async fn answer<I>(io: I, peer: SocketAddr, router: axum::Router, watcher: hyper_util::server::graceful::Watcher)
-where
+async fn answer<I>(
+    io: I,
+    peer: SocketAddr,
+    router: axum::Router,
+    watcher: hyper_util::server::graceful::Watcher,
+) where
     I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     use tower::ServiceExt;
-    let service = hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
-        req.extensions_mut().insert(axum::extract::ConnectInfo::<SocketAddr>(peer)); // WHAT: the caller's address. WHY: the same as before for every handler
-        router.clone().oneshot(req)
-    });
+    let service =
+        hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
+            req.extensions_mut()
+                .insert(axum::extract::ConnectInfo::<SocketAddr>(peer)); // WHAT: the caller's address. WHY: the same as before for every handler
+            router.clone().oneshot(req)
+        });
     let connection = hyper::server::conn::http1::Builder::new()
         .timer(hyper_util::rt::TokioTimer::new())
         .header_read_timeout(Duration::from_secs(30)) // WHAT: headers within 30 seconds. WHY: a request trickled in to hold a slot is dropped
@@ -231,9 +248,13 @@ pub(crate) fn machine(ip: std::net::IpAddr) -> std::net::IpAddr {
     match ip {
         std::net::IpAddr::V6(v6) if v6.to_ipv4_mapped().is_none() => {
             let s = v6.segments();
-            std::net::IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0)) // WHAT: the first 64 bits. WHY: a LAN machine picks addresses freely within its /64
+            std::net::IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            // WHAT: the first 64 bits. WHY: a LAN machine picks addresses freely within its /64
         }
-        std::net::IpAddr::V6(v6) => std::net::IpAddr::V4(v6.to_ipv4_mapped().unwrap_or(std::net::Ipv4Addr::UNSPECIFIED)), // WHAT: an IPv4 address written as IPv6. WHY: the same machine as its IPv4 form
+        std::net::IpAddr::V6(v6) => std::net::IpAddr::V4(
+            v6.to_ipv4_mapped()
+                .unwrap_or(std::net::Ipv4Addr::UNSPECIFIED),
+        ), // WHAT: an IPv4 address written as IPv6. WHY: the same machine as its IPv4 form
         std::net::IpAddr::V4(v4) => std::net::IpAddr::V4(v4), // WHAT: an IPv4 address, itself. WHY: one address, one machine
     }
 }
@@ -248,19 +269,27 @@ struct Share {
 
 impl Share {
     fn take(counts: &Shares, ip: std::net::IpAddr) -> Option<Share> {
-        let mut map = counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner); // WHAT: the counts. WHY: a poisoned lock still counts
+        let mut map = counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner); // WHAT: the counts. WHY: a poisoned lock still counts
         let n = map.entry(ip).or_insert(0);
         if *n >= MOST_FROM_ONE {
             return None; // WHAT: this address has its share. WHY: the per-machine cap
         }
         *n += 1;
-        Some(Share { counts: counts.clone(), ip })
+        Some(Share {
+            counts: counts.clone(),
+            ip,
+        })
     }
 }
 
 impl Drop for Share {
     fn drop(&mut self) {
-        let mut map = self.counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = self
+            .counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(n) = map.get_mut(&self.ip) {
             *n -= 1; // WHAT: given back. WHY: the connection closed
             if *n == 0 {
@@ -278,17 +307,24 @@ impl Drop for Share {
 pub fn load_or_make(data: &Path) -> Result<(String, String), String> {
     use std::io::ErrorKind::NotFound;
     let (cert_path, key_path) = (data.join(CERT), data.join(KEY));
-    let (cert, key) = (std::fs::read_to_string(&cert_path), std::fs::read_to_string(&key_path));
+    let (cert, key) = (
+        std::fs::read_to_string(&cert_path),
+        std::fs::read_to_string(&key_path),
+    );
     match (&cert, &key) {
         (Ok(c), Ok(k)) => return Ok((c.clone(), k.clone())), // WHAT: both there. WHY: the server's identity, kept
         (Err(a), Err(b)) if a.kind() == NotFound && b.kind() == NotFound => {} // WHAT: neither yet. WHY: made below
         (Err(a), Ok(_)) if a.kind() == NotFound => remove(&key_path)?, // WHAT: a key without its certificate (a start cut short). WHY: both made again
         (Ok(_), Err(b)) if b.kind() == NotFound => remove(&cert_path)?, // WHAT: a certificate without its key. WHY: the same
         (Err(e), _) | (_, Err(e)) => {
-            return Err(format!("couldn't read the server's certificate or key in {}: {e}", data.display())); // WHAT: anything else stops here. WHY: the server's identity never changes by accident
+            return Err(format!(
+                "couldn't read the server's certificate or key in {}: {e}",
+                data.display()
+            )); // WHAT: anything else stops here. WHY: the server's identity never changes by accident
         }
     }
-    let made = rcgen::generate_simple_self_signed(vec!["excalibur-office-server".to_string()]).map_err(|e| format!("making the server's certificate: {e}"))?; // WHAT: a fresh key and certificate. WHY: no authority is involved; the seats pin it
+    let made = rcgen::generate_simple_self_signed(vec!["excalibur-office-server".to_string()])
+        .map_err(|e| format!("making the server's certificate: {e}"))?; // WHAT: a fresh key and certificate. WHY: no authority is involved; the seats pin it
     let (cert, key) = (made.cert.pem(), made.key_pair.serialize_pem());
     write_private(&key_path, &key)?; // WHAT: the key first, private from the moment it exists. WHY: never readable by anyone else, even briefly
     std::fs::write(&cert_path, &cert).map_err(|e| format!("saving the certificate: {e}"))?; // WHAT: the certificate. WHY: public, kept beside it
@@ -296,7 +332,8 @@ pub fn load_or_make(data: &Path) -> Result<(String, String), String> {
 }
 
 fn remove(path: &Path) -> Result<(), String> {
-    std::fs::remove_file(path).map_err(|e| format!("clearing {}: {e}", path.display())) // WHAT: a half-made pair's leftover. WHY: made again whole
+    std::fs::remove_file(path).map_err(|e| format!("clearing {}: {e}", path.display()))
+    // WHAT: a half-made pair's leftover. WHY: made again whole
 }
 
 /// The private key, readable by the server alone from the moment it exists
@@ -310,19 +347,33 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         open.mode(0o600); // WHAT: the owner only. WHY: private from creation
     }
-    let mut file = open.open(path).map_err(|e| format!("saving the server's key: {e}"))?; // WHAT: the key's file, still empty. WHY: on Windows it is made private before anything is written to it
+    let mut file = open
+        .open(path)
+        .map_err(|e| format!("saving the server's key: {e}"))?; // WHAT: the key's file, still empty. WHY: on Windows it is made private before anything is written to it
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const NO_WINDOW: u32 = 0x0800_0000; // WHAT: no console window. WHY: a service shows none
-        let system = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        let system = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
         let icacls = |service: bool| {
             let mut c = std::process::Command::new(system.join("System32").join("icacls.exe")); // WHAT: Windows' own tool, by its full path. WHY: never one found on PATH
-            c.arg(path).args(["/inheritance:r", "/grant:r", "*S-1-3-4:F", "*S-1-5-18:F", "*S-1-5-32-544:F"]); // WHAT: its owner, SYSTEM and Administrators. WHY: nobody else reads the key
+            c.arg(path).args([
+                "/inheritance:r",
+                "/grant:r",
+                "*S-1-3-4:F",
+                "*S-1-5-18:F",
+                "*S-1-5-32-544:F",
+            ]); // WHAT: its owner, SYSTEM and Administrators. WHY: nobody else reads the key
             if service {
                 c.arg(format!(r"NT SERVICE\{}:R", SERVICE)); // WHAT: the service's own account, read only. WHY: it runs the server
             }
-            c.arg("/Q").creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false)
+            c.arg("/Q")
+                .creation_flags(NO_WINDOW)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
         };
         if !(icacls(true) || icacls(false)) {
             drop(file);
@@ -330,7 +381,9 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
             return Err("Windows wouldn't make the server's key private.".into());
         }
     }
-    file.write_all(text.as_bytes()).and_then(|()| file.sync_all()).map_err(|e| format!("saving the server's key: {e}"))?; // WHAT: the key, once only its owners can read the file. WHY: never readable by anyone else, even for a moment
+    file.write_all(text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|e| format!("saving the server's key: {e}"))?; // WHAT: the key, once only its owners can read the file. WHY: never readable by anyone else, even for a moment
     Ok(())
 }
 
@@ -347,25 +400,49 @@ mod tests {
         let a: std::net::IpAddr = "fe80::1:2:3:4".parse().unwrap();
         let b: std::net::IpAddr = "fe80::9:9:9:9".parse().unwrap();
         assert_eq!(machine(a), machine(b), "one /64, one machine");
-        assert_ne!(machine(a), machine("fe80:0:0:1::1".parse().unwrap()), "another /64, another machine");
-        assert_eq!(machine("::ffff:10.0.0.9".parse().unwrap()), "10.0.0.9".parse::<std::net::IpAddr>().unwrap(), "IPv4 written as IPv6 is IPv4");
-        assert_eq!(machine("10.0.0.9".parse().unwrap()), "10.0.0.9".parse::<std::net::IpAddr>().unwrap());
+        assert_ne!(
+            machine(a),
+            machine("fe80:0:0:1::1".parse().unwrap()),
+            "another /64, another machine"
+        );
+        assert_eq!(
+            machine("::ffff:10.0.0.9".parse().unwrap()),
+            "10.0.0.9".parse::<std::net::IpAddr>().unwrap(),
+            "IPv4 written as IPv6 is IPv4"
+        );
+        assert_eq!(
+            machine("10.0.0.9".parse().unwrap()),
+            "10.0.0.9".parse::<std::net::IpAddr>().unwrap()
+        );
     }
 
     #[test]
     fn one_address_gets_its_share_of_connections_and_no_more() {
         let counts = Shares::default();
         let ip: std::net::IpAddr = [10, 0, 0, 9].into();
-        let held: Vec<Share> = (0..MOST_FROM_ONE).map(|_| Share::take(&counts, ip).unwrap()).collect();
-        assert!(Share::take(&counts, ip).is_none(), "the 17th is turned away until one closes");
-        assert!(Share::take(&counts, [10, 0, 0, 10].into()).is_some(), "another machine isn't held up");
+        let held: Vec<Share> = (0..MOST_FROM_ONE)
+            .map(|_| Share::take(&counts, ip).unwrap())
+            .collect();
+        assert!(
+            Share::take(&counts, ip).is_none(),
+            "the 17th is turned away until one closes"
+        );
+        assert!(
+            Share::take(&counts, [10, 0, 0, 10].into()).is_some(),
+            "another machine isn't held up"
+        );
         drop(held);
-        assert!(Share::take(&counts, ip).is_some(), "closed ones are given back");
+        assert!(
+            Share::take(&counts, ip).is_some(),
+            "closed ones are given back"
+        );
     }
 
     fn a_folder() -> std::path::PathBuf {
         let n: u64 = rand::random();
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-scratch").join(format!("hv-tls-{n:016x}")); // WHAT: under target, as tunnel's tests do. WHY: a key a test writes is never somewhere another account shares
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-scratch")
+            .join(format!("hv-tls-{n:016x}")); // WHAT: under target, as tunnel's tests do. WHY: a key a test writes is never somewhere another account shares
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -374,17 +451,34 @@ mod tests {
     fn the_certificate_is_made_once_and_kept() {
         let data = a_folder();
         let (cert, key) = load_or_make(&data).unwrap();
-        assert!(server_config(&cert, &key).is_ok(), "the pair made is a pair that serves");
+        assert!(
+            server_config(&cert, &key).is_ok(),
+            "the pair made is a pair that serves"
+        );
         let again = load_or_make(&data).unwrap();
-        assert_eq!(again, (cert.clone(), key), "the second start keeps the first's identity");
+        assert_eq!(
+            again,
+            (cert.clone(), key),
+            "the second start keeps the first's identity"
+        );
         assert!(hub::pinned::is_pin(&pin(&cert).unwrap()));
         let print = fingerprint(&cert).unwrap();
         assert_eq!(print.len(), 64 + 15, "64 digits in 16 groups"); // WHAT: CAD's grouped form. WHY: compared by eye
-        assert!(print.chars().all(|c| c == ' ' || c.is_ascii_digit() || ('A'..='F').contains(&c)));
+        assert!(print
+            .chars()
+            .all(|c| c == ' ' || c.is_ascii_digit() || ('A'..='F').contains(&c)));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(data.join(KEY)).unwrap().permissions().mode() & 0o777, 0o600, "the key is the owner's alone");
+            assert_eq!(
+                std::fs::metadata(data.join(KEY))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600,
+                "the key is the owner's alone"
+            );
         }
     }
 
@@ -394,9 +488,16 @@ mod tests {
         let (cert, _) = load_or_make(&data).unwrap();
         std::fs::remove_file(data.join(KEY)).unwrap(); // WHAT: the key gone. WHY: a start cut short
         let (fresh, _) = load_or_make(&data).unwrap();
-        assert_ne!(pin(&fresh).unwrap(), pin(&cert).unwrap(), "a new pair, not a certificate without its key");
+        assert_ne!(
+            pin(&fresh).unwrap(),
+            pin(&cert).unwrap(),
+            "a new pair, not a certificate without its key"
+        );
         assert!(server_config("not a certificate", "not a key").is_err());
         let (_, other_key) = load_or_make(&a_folder()).unwrap();
-        assert!(server_config(&fresh, &other_key).is_err(), "a key that isn't the certificate's is refused at start");
+        assert!(
+            server_config(&fresh, &other_key).is_err(),
+            "a key that isn't the certificate's is refused at start"
+        );
     }
 }

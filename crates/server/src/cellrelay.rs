@@ -42,7 +42,9 @@ pub const ALPN: &[u8] = b"http/1.1"; // WHAT: HTTP/1.1. WHY: Citadel's Kestrel s
 const CHUNK: usize = 16 * 1024; // WHAT: 16 KiB. WHY: a write waits for the other side, so neither side is read faster than the other takes it (backpressure)
 
 /// The PROXY protocol v2 signature.
-pub const PROXY_SIGNATURE: [u8; 12] = [0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A]; // WHAT: "\r\n\r\n\0\r\nQUIT\n". WHY: the protocol's fixed start
+pub const PROXY_SIGNATURE: [u8; 12] = [
+    0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A,
+]; // WHAT: "\r\n\r\n\0\r\nQUIT\n". WHY: the protocol's fixed start
 
 /// The PROXY protocol v2 header for one TCP connection: version 2, command
 /// PROXY, the caller's address and port, and ours. An IPv4 caller seen on an
@@ -85,7 +87,10 @@ pub struct Counts {
 
 impl Default for Counts {
     fn default() -> Self {
-        Counts { open: Arc::default(), most: MOST_FROM_ONE } // WHAT: no connections, Citadel's cap. WHY: the product's
+        Counts {
+            open: Arc::default(),
+            most: MOST_FROM_ONE,
+        } // WHAT: no connections, Citadel's cap. WHY: the product's
     }
 }
 
@@ -94,7 +99,7 @@ impl Default for Counts {
 #[derive(Clone)]
 pub struct Caps {
     slots: Arc<tokio::sync::Semaphore>, // WHAT: the open-connection slots. WHY: the total cap
-    counts: Counts, // WHAT: connections per machine. WHY: the per-machine cap
+    counts: Counts,                     // WHAT: connections per machine. WHY: the per-machine cap
 }
 
 impl Default for Caps {
@@ -107,13 +112,19 @@ impl Caps {
     /// Caps of `total` connections, `per_machine` from one machine.
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
     pub fn new(total: usize, per_machine: usize) -> Caps {
-        Caps { slots: Arc::new(tokio::sync::Semaphore::new(total)), counts: Counts { open: Arc::default(), most: per_machine } } // WHAT: made. WHY: shared by every listener
+        Caps {
+            slots: Arc::new(tokio::sync::Semaphore::new(total)),
+            counts: Counts {
+                open: Arc::default(),
+                most: per_machine,
+            },
+        } // WHAT: made. WHY: shared by every listener
     }
 }
 
 /// One connection counted against its machine.
 pub struct Counted {
-    counts: Counts, // WHAT: where it is counted. WHY: given back when dropped
+    counts: Counts,  // WHAT: where it is counted. WHY: given back when dropped
     machine: IpAddr, // WHAT: the machine. WHY: likewise
 }
 
@@ -122,19 +133,29 @@ impl Counts {
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it gives the slot back at once
     pub fn take(&self, ip: IpAddr) -> Option<Counted> {
         let machine = crate::tls::machine(ip); // WHAT: the machine (an IPv6 /64, an IPv4 address). WHY: the same rule as 8714
-        let mut map = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner); // WHAT: the counts. WHY: a poisoned lock still counts
+        let mut map = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner); // WHAT: the counts. WHY: a poisoned lock still counts
         let n = map.entry(machine).or_insert(0); // WHAT: its count. WHY: below
         if *n >= self.most {
             return None; // WHAT: its share taken. WHY: one machine can't take every slot
         }
         *n += 1; // WHAT: counted. WHY: given back on drop
-        Some(Counted { counts: self.clone(), machine })
+        Some(Counted {
+            counts: self.clone(),
+            machine,
+        })
     }
 }
 
 impl Drop for Counted {
     fn drop(&mut self) {
-        let mut map = self.counts.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner); // WHAT: the counts. WHY: below
+        let mut map = self
+            .counts
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner); // WHAT: the counts. WHY: below
         if let Some(n) = map.get_mut(&self.machine) {
             *n -= 1; // WHAT: given back. WHY: the connection closed
             if *n == 0 {
@@ -160,8 +181,14 @@ struct Key(Arc<dyn Sign>); // WHAT: the signer. WHY: shared by every handshake
 struct Signing(Arc<dyn Sign>); // WHAT: the signer. WHY: below
 
 impl rustls::sign::SigningKey for Key {
-    fn choose_scheme(&self, offered: &[rustls::SignatureScheme]) -> Option<Box<dyn rustls::sign::Signer>> {
-        offered.contains(&rustls::SignatureScheme::ECDSA_NISTP256_SHA256).then(|| Box::new(Signing(self.0.clone())) as Box<dyn rustls::sign::Signer>) // WHAT: ECDSA P-256 with SHA-256, when the client takes it. WHY: the only thing this key does
+    fn choose_scheme(
+        &self,
+        offered: &[rustls::SignatureScheme],
+    ) -> Option<Box<dyn rustls::sign::Signer>> {
+        offered
+            .contains(&rustls::SignatureScheme::ECDSA_NISTP256_SHA256)
+            .then(|| Box::new(Signing(self.0.clone())) as Box<dyn rustls::sign::Signer>)
+        // WHAT: ECDSA P-256 with SHA-256, when the client takes it. WHY: the only thing this key does
     }
 
     fn algorithm(&self) -> rustls::SignatureAlgorithm {
@@ -181,8 +208,13 @@ pub fn note_sign_failure(now: i64) {
     use std::sync::atomic::Ordering;
     SIGN_FAILED.store(now, Ordering::Relaxed); // WHAT: noted. WHY: below
     let last = SIGN_ALARMED.load(Ordering::Relaxed); // WHAT: the last alarm. WHY: rate-limited
-    if now - last >= 60 && SIGN_ALARMED.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
-        tracing::error!("ALARM: the Citadel cell's key would not sign a TLS handshake on 47110; estimating computers can't connect until it does"); // WHAT: the alarm. WHY: never silent
+    if now - last >= 60
+        && SIGN_ALARMED
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    {
+        tracing::error!("ALARM: the Citadel cell's key would not sign a TLS handshake on 47110; estimating computers can't connect until it does");
+        // WHAT: the alarm. WHY: never silent
     }
 }
 
@@ -197,7 +229,8 @@ impl rustls::sign::Signer for Signing {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, rustls::Error> {
         self.0.sign(message).ok_or_else(|| {
             note_sign_failure(hub::device::unix_now()); // WHAT: noted and, at most once a minute, an alarm. WHY: a key that stops signing is never silent
-            rustls::Error::General("the Citadel cell's key would not sign".into()) // WHAT: the handshake fails. WHY: never a handshake without the pinned key
+            rustls::Error::General("the Citadel cell's key would not sign".into())
+            // WHAT: the handshake fails. WHY: never a handshake without the pinned key
         })
     }
 
@@ -211,7 +244,10 @@ impl rustls::sign::Signer for Signing {
 struct One(Arc<rustls::sign::CertifiedKey>); // WHAT: the certificate and its key. WHY: every caller gets the pinned one
 
 impl rustls::server::ResolvesServerCert for One {
-    fn resolve(&self, _hello: rustls::server::ClientHello<'_>) -> Option<Arc<rustls::sign::CertifiedKey>> {
+    fn resolve(
+        &self,
+        _hello: rustls::server::ClientHello<'_>,
+    ) -> Option<Arc<rustls::sign::CertifiedKey>> {
         Some(self.0.clone()) // WHAT: the pinned certificate. WHY: one office, one certificate
     }
 }
@@ -222,9 +258,15 @@ impl rustls::server::ResolvesServerCert for One {
 /// # Errors
 ///
 /// When rustls refuses the settings.
-pub fn server_config(certificate: Vec<u8>, key: Arc<dyn Sign>) -> Result<Arc<rustls::ServerConfig>, String> {
+pub fn server_config(
+    certificate: Vec<u8>,
+    key: Arc<dyn Sign>,
+) -> Result<Arc<rustls::ServerConfig>, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider()); // WHAT: rustls' ring suites. WHY: as 8714; the handshake's own ECDHE and ciphers
-    let certified = rustls::sign::CertifiedKey::new(vec![rustls::pki_types::CertificateDer::from(certificate)], Arc::new(Key(key))); // WHAT: the pinned certificate and the key held in Windows. WHY: the computers' pins match
+    let certified = rustls::sign::CertifiedKey::new(
+        vec![rustls::pki_types::CertificateDer::from(certificate)],
+        Arc::new(Key(key)),
+    ); // WHAT: the pinned certificate and the key held in Windows. WHY: the computers' pins match
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12]) // WHAT: TLS 1.3 and 1.2 only. WHY: Citadel's own SslProtocols
         .map_err(|e| format!("the cell's TLS settings: {e}"))?
@@ -247,34 +289,56 @@ pub struct Current {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub pipe: String, // WHAT: its relay pipe's name, new at each start. WHY: unguessable, never the control pipe
-    pub pid: u32, // WHAT: its process id. WHY: the pipe's server must be this process
+    pub pid: u32,     // WHAT: its process id. WHY: the pipe's server must be this process
 }
 
 impl Current {
     /// The TLS settings to answer with from now on.
     pub fn set_config(&self, config: Arc<rustls::ServerConfig>) {
-        *self.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config); // WHAT: kept. WHY: each new connection reads it
+        *self
+            .config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config); // WHAT: kept. WHY: each new connection reads it
     }
 
     /// The cell now running, or none.
     pub fn set_target(&self, target: Option<Target>) {
-        *self.target.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = target; // WHAT: kept. WHY: each new connection reads it
+        *self
+            .target
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = target; // WHAT: kept. WHY: each new connection reads it
     }
 
     /// What to do the first time the cell answers through the relay; done once.
     pub fn on_served(&self, then: Box<dyn FnOnce() + Send>) {
-        *self.served.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(then); // WHAT: kept. WHY: run below
+        *self
+            .served
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(then); // WHAT: kept. WHY: run below
     }
 
     fn served(&self) {
-        let then = self.served.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take(); // WHAT: taken, so it runs once. WHY: below
+        let then = self
+            .served
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take(); // WHAT: taken, so it runs once. WHY: below
         if let Some(then) = then {
             then(); // WHAT: run. WHY: the cell has answered a computer
         }
     }
 
     fn now(&self) -> (Option<Arc<rustls::ServerConfig>>, Option<Target>) {
-        (self.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(), self.target.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()) // WHAT: both, as they are. WHY: one connection's view
+        (
+            self.config
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+            self.target
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        ) // WHAT: both, as they are. WHY: one connection's view
     }
 }
 
@@ -286,11 +350,23 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
 /// How a connection reaches the cell: given the target, a stream whose far
 /// end has been checked to be that cell.
-pub type Connect = Arc<dyn Fn(Target) -> std::pin::Pin<Box<dyn std::future::Future<Output = std::io::Result<CellStream>> + Send>> + Send + Sync>;
+pub type Connect = Arc<
+    dyn Fn(
+            Target,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = std::io::Result<CellStream>> + Send>,
+        > + Send
+        + Sync,
+>;
 
 /// Answers TLS on `listener` and relays each connection to the cell, for as
 /// long as the listener lives, within `caps` (shared by every listener).
-pub async fn serve(listener: tokio::net::TcpListener, current: Arc<Current>, connect: Connect, caps: Caps) {
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    current: Arc<Current>,
+    connect: Connect,
+    caps: Caps,
+) {
     let Caps { slots, counts } = caps; // WHAT: the caps shared with every other listener. WHY: 500 and 32 hold across IPv4 and IPv6 together
     let local = listener.local_addr().ok(); // WHAT: our own address. WHY: the PROXY header's destination
     loop {
@@ -305,11 +381,16 @@ pub async fn serve(listener: tokio::net::TcpListener, current: Arc<Current>, con
             continue; // WHAT: closed at once. WHY: every slot taken; a flood is turned away rather than queued
         };
         let (current, connect) = (current.clone(), connect.clone()); // WHAT: for the task. WHY: below
-        let ours = tcp.local_addr().ok().or(local).unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], crate::cell::PORT))); // WHAT: the address the caller reached. WHY: the PROXY header's destination
+        let ours = tcp
+            .local_addr()
+            .ok()
+            .or(local)
+            .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], crate::cell::PORT))); // WHAT: the address the caller reached. WHY: the PROXY header's destination
         tokio::spawn(async move {
             let (_slot, _counted) = (slot, counted); // WHAT: held for the connection's life. WHY: given back when it closes
             if let Err(why) = one(tcp, peer, ours, &current, &connect).await {
-                tracing::debug!("a connection to the Citadel cell from {peer} ended: {why}"); // WHAT: noted. WHY: a stranger's dropped connection is no alarm
+                tracing::debug!("a connection to the Citadel cell from {peer} ended: {why}");
+                // WHAT: noted. WHY: a stranger's dropped connection is no alarm
             }
         });
     }
@@ -317,15 +398,32 @@ pub async fn serve(listener: tokio::net::TcpListener, current: Arc<Current>, con
 
 /// One connection: the handshake within its limit, then the cell reached and
 /// checked, the PROXY header sent, and the bytes relayed both ways.
-async fn one(tcp: tokio::net::TcpStream, peer: SocketAddr, ours: SocketAddr, current: &Current, connect: &Connect) -> Result<(), String> {
+async fn one(
+    tcp: tokio::net::TcpStream,
+    peer: SocketAddr,
+    ours: SocketAddr,
+    current: &Current,
+    connect: &Connect,
+) -> Result<(), String> {
     let (config, target) = current.now(); // WHAT: the TLS settings and the cell, now. WHY: below
     let (Some(config), Some(target)) = (config, target) else {
         return Err("the cell isn't running".into()); // WHAT: closed. WHY: nothing to relay to; the computers retry
     };
     let _ = tcp.set_nodelay(true); // WHAT: small writes sent at once. WHY: request and answer lines aren't held back
-    let tls = tokio::time::timeout(HANDSHAKE, tokio_rustls::TlsAcceptor::from(config).accept(tcp)).await.map_err(|_| "the handshake took too long".to_string())?.map_err(|e| format!("the handshake failed: {e}"))?; // WHAT: TLS, within ten seconds. WHY: a stalled handshake gives its slot back
-    let mut cell = tokio::time::timeout(PIPE_WAIT, connect(target)).await.map_err(|_| "the cell's pipe stayed busy".to_string())?.map_err(|e| format!("the cell couldn't be reached: {e}"))?; // WHAT: the cell, checked by the connector. WHY: only the cell this server started gets a byte
-    cell.write_all(&proxy_v2(peer, ours)).await.map_err(|e| e.to_string())?; // WHAT: the caller's real address first. WHY: the cell's limits and logs keep working
+    let tls = tokio::time::timeout(
+        HANDSHAKE,
+        tokio_rustls::TlsAcceptor::from(config).accept(tcp),
+    )
+    .await
+    .map_err(|_| "the handshake took too long".to_string())?
+    .map_err(|e| format!("the handshake failed: {e}"))?; // WHAT: TLS, within ten seconds. WHY: a stalled handshake gives its slot back
+    let mut cell = tokio::time::timeout(PIPE_WAIT, connect(target))
+        .await
+        .map_err(|_| "the cell's pipe stayed busy".to_string())?
+        .map_err(|e| format!("the cell couldn't be reached: {e}"))?; // WHAT: the cell, checked by the connector. WHY: only the cell this server started gets a byte
+    cell.write_all(&proxy_v2(peer, ours))
+        .await
+        .map_err(|e| e.to_string())?; // WHAT: the caller's real address first. WHY: the cell's limits and logs keep working
     let answered = std::sync::atomic::AtomicU64::new(0); // WHAT: bytes the cell sent back. WHY: the first answer is noted
     let ended = relay(tls, cell, IDLE, &answered).await; // WHAT: the bytes, both ways. WHY: the cell answers as before
     if answered.load(std::sync::atomic::Ordering::Relaxed) > 0 {
@@ -354,7 +452,12 @@ async fn one(tcp: tokio::net::TcpStream, peer: SocketAddr, ours: SocketAddr, cur
 /// # Errors
 ///
 /// When either side fails, or the idle limit passes.
-pub async fn relay<A, B>(a: A, b: B, idle: Duration, answered: &std::sync::atomic::AtomicU64) -> std::io::Result<()>
+pub async fn relay<A, B>(
+    a: A,
+    b: B,
+    idle: Duration,
+    answered: &std::sync::atomic::AtomicU64,
+) -> std::io::Result<()>
 where
     A: AsyncRead + AsyncWrite + Unpin,
     B: AsyncRead + AsyncWrite + Unpin,
@@ -371,17 +474,27 @@ where
 }
 
 /// One direction of [`relay`]: read, then write all of it, until the reader ends.
-async fn one_way<R, W>(mut from: R, mut to: W, idle: Duration, start: tokio::time::Instant, activity: &std::sync::atomic::AtomicU64, carried: &std::sync::atomic::AtomicU64) -> std::io::Result<()>
+async fn one_way<R, W>(
+    mut from: R,
+    mut to: W,
+    idle: Duration,
+    start: tokio::time::Instant,
+    activity: &std::sync::atomic::AtomicU64,
+    carried: &std::sync::atomic::AtomicU64,
+) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
     use std::sync::atomic::Ordering;
-    let since = |at: tokio::time::Instant| u64::try_from(at.saturating_duration_since(start).as_millis()).unwrap_or(u64::MAX); // WHAT: milliseconds since the start. WHY: kept in one number
+    let since = |at: tokio::time::Instant| {
+        u64::try_from(at.saturating_duration_since(start).as_millis()).unwrap_or(u64::MAX)
+    }; // WHAT: milliseconds since the start. WHY: kept in one number
     let mut buffer = vec![0u8; CHUNK]; // WHAT: this direction's buffer. WHY: bounded memory per connection
     loop {
         let Ok(read) = tokio::time::timeout(idle, from.read(&mut buffer)).await else {
-            let quiet = since(tokio::time::Instant::now()).saturating_sub(activity.load(Ordering::Relaxed)); // WHAT: how long nothing has moved either way. WHY: the other direction may be busy
+            let quiet =
+                since(tokio::time::Instant::now()).saturating_sub(activity.load(Ordering::Relaxed)); // WHAT: how long nothing has moved either way. WHY: the other direction may be busy
             if quiet >= u64::try_from(idle.as_millis()).unwrap_or(u64::MAX) {
                 return Err(std::io::ErrorKind::TimedOut.into()); // WHAT: both quiet for the idle time. WHY: a held-open connection gives its slot back
             }
@@ -392,8 +505,12 @@ where
             let _ = to.shutdown().await; // WHAT: the other side told this one has finished (close_notify over TLS; only a flush on a named pipe). WHY: see [`relay`]
             return Ok(()); // WHAT: this direction done. WHY: the other carries on until it ends
         }
-        tokio::time::timeout(idle, to.write_all(&buffer[..n])).await.map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??; // WHAT: passed on, waiting for the other side to take it, at most the idle time. WHY: backpressure; a side that takes nothing ends the connection
-        tokio::time::timeout(idle, to.flush()).await.map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??; // WHAT: sent on now, at most the idle time. WHY: TLS can take bytes and keep them in its records until a flush; unflushed, the end of a long answer waited for the idle limit and was cut off (e2e try 36)
+        tokio::time::timeout(idle, to.write_all(&buffer[..n]))
+            .await
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??; // WHAT: passed on, waiting for the other side to take it, at most the idle time. WHY: backpressure; a side that takes nothing ends the connection
+        tokio::time::timeout(idle, to.flush())
+            .await
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??; // WHAT: sent on now, at most the idle time. WHY: TLS can take bytes and keep them in its records until a flush; unflushed, the end of a long answer waited for the idle limit and was cut off (e2e try 36)
         activity.store(since(tokio::time::Instant::now()), Ordering::Relaxed); // WHAT: a byte moved. WHY: neither direction times out while the other is busy
         carried.fetch_add(n as u64, Ordering::Relaxed); // WHAT: counted. WHY: the caller may want to know
     }
@@ -407,25 +524,51 @@ mod tests {
 
     #[test]
     fn the_proxy_header_carries_the_caller_s_real_address() {
-        let v4 = proxy_v2("192.168.1.20:51000".parse().unwrap(), "192.168.1.5:47110".parse().unwrap()); // WHAT: an IPv4 caller. WHY: the office network
+        let v4 = proxy_v2(
+            "192.168.1.20:51000".parse().unwrap(),
+            "192.168.1.5:47110".parse().unwrap(),
+        ); // WHAT: an IPv4 caller. WHY: the office network
         assert_eq!(&v4[..12], &PROXY_SIGNATURE, "the signature"); // WHAT: first. WHY: the protocol
-        assert_eq!(&v4[12..16], &[0x21, 0x11, 0, 12], "version 2 PROXY, TCP over IPv4, 12 bytes"); // WHAT: the header's fixed part. WHY: as the cell reads it
+        assert_eq!(
+            &v4[12..16],
+            &[0x21, 0x11, 0, 12],
+            "version 2 PROXY, TCP over IPv4, 12 bytes"
+        ); // WHAT: the header's fixed part. WHY: as the cell reads it
         assert_eq!(&v4[16..20], &[192, 168, 1, 20], "the caller"); // WHAT: its address. WHY: the cell's limits key on it
         assert_eq!(&v4[24..26], &51000u16.to_be_bytes(), "its port"); // WHAT: its port. WHY: as above
         assert_eq!(v4.len(), 28, "nothing more"); // WHAT: the whole header. WHY: the request follows at once
-        let mapped = proxy_v2("[::ffff:10.0.0.9]:5000".parse().unwrap(), "[::ffff:10.0.0.1]:47110".parse().unwrap()); // WHAT: IPv4 seen on an IPv6 socket. WHY: written as IPv4
-        assert_eq!((mapped[13], &mapped[16..20]), (0x11, &[10, 0, 0, 9][..]), "an IPv4 caller is written as IPv4"); // WHAT: as IPv4. WHY: one machine, one key
-        let v6 = proxy_v2("[fd00::20]:5000".parse().unwrap(), "[fd00::1]:47110".parse().unwrap()); // WHAT: an IPv6 caller. WHY: below
-        assert_eq!((v6[13], u16::from_be_bytes([v6[14], v6[15]]), v6.len()), (0x21, 36, 52), "TCP over IPv6, 36 bytes"); // WHAT: the IPv6 form. WHY: as the cell reads it
+        let mapped = proxy_v2(
+            "[::ffff:10.0.0.9]:5000".parse().unwrap(),
+            "[::ffff:10.0.0.1]:47110".parse().unwrap(),
+        ); // WHAT: IPv4 seen on an IPv6 socket. WHY: written as IPv4
+        assert_eq!(
+            (mapped[13], &mapped[16..20]),
+            (0x11, &[10, 0, 0, 9][..]),
+            "an IPv4 caller is written as IPv4"
+        ); // WHAT: as IPv4. WHY: one machine, one key
+        let v6 = proxy_v2(
+            "[fd00::20]:5000".parse().unwrap(),
+            "[fd00::1]:47110".parse().unwrap(),
+        ); // WHAT: an IPv6 caller. WHY: below
+        assert_eq!(
+            (v6[13], u16::from_be_bytes([v6[14], v6[15]]), v6.len()),
+            (0x21, 36, 52),
+            "TCP over IPv6, 36 bytes"
+        ); // WHAT: the IPv6 form. WHY: as the cell reads it
     }
 
     #[test]
     fn one_machine_gets_its_share_of_connections_and_no_more() {
         let counts = Counts::default(); // WHAT: no connections yet. WHY: below
         let ip: IpAddr = "10.0.0.7".parse().unwrap(); // WHAT: one machine. WHY: below
-        let held: Vec<Counted> = (0..MOST_FROM_ONE).map(|_| counts.take(ip).expect("within its share")).collect(); // WHAT: its whole share. WHY: below
+        let held: Vec<Counted> = (0..MOST_FROM_ONE)
+            .map(|_| counts.take(ip).expect("within its share"))
+            .collect(); // WHAT: its whole share. WHY: below
         assert!(counts.take(ip).is_none(), "one more is refused"); // WHAT: refused. WHY: the per-machine cap
-        assert!(counts.take("10.0.0.8".parse().unwrap()).is_some(), "another machine still gets in"); // WHAT: allowed. WHY: shares are per machine
+        assert!(
+            counts.take("10.0.0.8".parse().unwrap()).is_some(),
+            "another machine still gets in"
+        ); // WHAT: allowed. WHY: shares are per machine
         drop(held); // WHAT: all closed. WHY: below
         assert!(counts.take(ip).is_some(), "given back when they close"); // WHAT: allowed again. WHY: counted only while open
     }
@@ -449,7 +592,11 @@ mod tests {
         assert_eq!(got.len(), 100_000, "every byte reached the cell"); // WHAT: whole. WHY: nothing lost under backpressure
         cell.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap(); // WHAT: the cell's answer. WHY: after the caller has finished sending
         cell.shutdown().await.unwrap(); // WHAT: the cell has finished. WHY: both sides have now ended
-        assert_eq!(writer.await.unwrap(), b"HTTP/1.1 200 OK\r\n\r\n", "the answer reached the caller after its own end"); // WHAT: carried. WHY: half-closed connections still answer
+        assert_eq!(
+            writer.await.unwrap(),
+            b"HTTP/1.1 200 OK\r\n\r\n",
+            "the answer reached the caller after its own end"
+        ); // WHAT: carried. WHY: half-closed connections still answer
         pump.await.unwrap().unwrap(); // WHAT: the relay finished cleanly. WHY: both sides ended
     }
 
@@ -466,7 +613,10 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await; // WHAT: the stall in place. WHY: below
         cell_write.write_all(b"answer").await.unwrap(); // WHAT: the cell answers meanwhile. WHY: the other direction
         let mut back = [0u8; 6]; // WHAT: room for it. WHY: below
-        tokio::time::timeout(Duration::from_secs(2), caller_read.read_exact(&mut back)).await.expect("the answer arrives while the other way is stalled").unwrap(); // WHAT: read in time. WHY: neither direction blocks the other
+        tokio::time::timeout(Duration::from_secs(2), caller_read.read_exact(&mut back))
+            .await
+            .expect("the answer arrives while the other way is stalled")
+            .unwrap(); // WHAT: read in time. WHY: neither direction blocks the other
         assert_eq!(&back, b"answer"); // WHAT: as sent. WHY: carried
     }
 
@@ -477,25 +627,41 @@ mod tests {
     }
 
     impl tokio::io::AsyncRead for KeptUntilFlushed {
-        fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
             std::pin::Pin::new(&mut self.inner).poll_read(cx, buf) // WHAT: read as it is. WHY: only writing is held back
         }
     }
 
     impl tokio::io::AsyncWrite for KeptUntilFlushed {
-        fn poll_write(mut self: std::pin::Pin<&mut Self>, _cx: &mut std::task::Context<'_>, data: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+        fn poll_write(
+            mut self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            data: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
             self.kept.extend_from_slice(data); // WHAT: taken, not sent. WHY: as TLS records waiting for a flush
             std::task::Poll::Ready(Ok(data.len())) // WHAT: all accepted. WHY: below
         }
-        fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        fn poll_flush(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
             while !self.kept.is_empty() {
                 let this = &mut *self; // WHAT: both fields at once. WHY: below
-                let n = std::task::ready!(std::pin::Pin::new(&mut this.inner).poll_write(cx, &this.kept))?; // WHAT: sent on. WHY: flushed
+                let n = std::task::ready!(
+                    std::pin::Pin::new(&mut this.inner).poll_write(cx, &this.kept)
+                )?; // WHAT: sent on. WHY: flushed
                 this.kept.drain(..n); // WHAT: gone from what is kept. WHY: sent
             }
             std::pin::Pin::new(&mut self.inner).poll_flush(cx) // WHAT: flushed beneath. WHY: done
         }
-        fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        fn poll_shutdown(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
             std::task::ready!(self.as_mut().poll_flush(cx))?; // WHAT: everything sent. WHY: before the end
             std::pin::Pin::new(&mut self.inner).poll_shutdown(cx) // WHAT: ended. WHY: below
         }
@@ -505,11 +671,17 @@ mod tests {
     async fn bytes_a_side_keeps_until_flushed_are_sent_at_once() {
         let (mut caller, near) = tokio::io::duplex(1 << 16); // WHAT: the caller's side. WHY: below
         let (far, mut cell) = tokio::io::duplex(1 << 16); // WHAT: the cell's side. WHY: below
-        let near = KeptUntilFlushed { inner: near, kept: Vec::new() }; // WHAT: the caller's side keeps writes until a flush. WHY: as tokio-rustls can
+        let near = KeptUntilFlushed {
+            inner: near,
+            kept: Vec::new(),
+        }; // WHAT: the caller's side keeps writes until a flush. WHY: as tokio-rustls can
         tokio::spawn(relay(near, far, Duration::from_secs(30), &CARRIED)); // WHAT: the relay, a long idle limit. WHY: the answer must not wait for it
         cell.write_all(b"the end of a long answer").await.unwrap(); // WHAT: the cell answers and keeps the connection open. WHY: a kept-alive HTTP connection
         let mut back = [0u8; 24]; // WHAT: room for it. WHY: below
-        tokio::time::timeout(Duration::from_secs(2), caller.read_exact(&mut back)).await.expect("the answer arrives without waiting for the idle limit").unwrap(); // WHAT: read in time. WHY: the relay flushes
+        tokio::time::timeout(Duration::from_secs(2), caller.read_exact(&mut back))
+            .await
+            .expect("the answer arrives without waiting for the idle limit")
+            .unwrap(); // WHAT: read in time. WHY: the relay flushes
         assert_eq!(&back, b"the end of a long answer"); // WHAT: as sent. WHY: carried
     }
 
@@ -517,8 +689,18 @@ mod tests {
     async fn a_connection_that_carries_nothing_is_closed() {
         let (_caller, near) = tokio::io::duplex(64); // WHAT: a caller that sends nothing. WHY: a held-open socket
         let (far, _cell) = tokio::io::duplex(64); // WHAT: a cell that sends nothing. WHY: likewise
-        let ended = relay(near, far, Duration::from_millis(100), &std::sync::atomic::AtomicU64::new(0)).await; // WHAT: the relay with a short idle limit. WHY: under test
-        assert_eq!(ended.unwrap_err().kind(), std::io::ErrorKind::TimedOut, "closed after the idle time"); // WHAT: ended. WHY: its slot given back
+        let ended = relay(
+            near,
+            far,
+            Duration::from_millis(100),
+            &std::sync::atomic::AtomicU64::new(0),
+        )
+        .await; // WHAT: the relay with a short idle limit. WHY: under test
+        assert_eq!(
+            ended.unwrap_err().kind(),
+            std::io::ErrorKind::TimedOut,
+            "closed after the idle time"
+        ); // WHAT: ended. WHY: its slot given back
     }
 
     /// A signer over a ring key, standing in for the CNG one.
@@ -527,17 +709,22 @@ mod tests {
 
     impl Sign for Ring {
         fn sign(&self, message: &[u8]) -> Option<Vec<u8>> {
-            self.0.sign(&ring::rand::SystemRandom::new(), message).ok().map(|s| s.as_ref().to_vec()) // WHAT: ECDSA P-256 SHA-256, DER. WHY: what the CNG signer gives
+            self.0
+                .sign(&ring::rand::SystemRandom::new(), message)
+                .ok()
+                .map(|s| s.as_ref().to_vec()) // WHAT: ECDSA P-256 SHA-256, DER. WHY: what the CNG signer gives
         }
     }
 
     #[tokio::test]
     #[allow(clippy::items_after_statements)] // WHAT: the stand-in key type beside its use. WHY: it reads in order with the test
-    async fn tls_on_the_port_is_answered_with_the_pinned_certificate_and_relayed_with_the_callers_address() {
+    async fn tls_on_the_port_is_answered_with_the_pinned_certificate_and_relayed_with_the_callers_address(
+    ) {
         use ring::signature::{EcdsaKeyPair, KeyPair as _, ECDSA_P256_SHA256_ASN1_SIGNING};
         let rng = ring::rand::SystemRandom::new(); // WHAT: randomness. WHY: a key
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap(); // WHAT: a P-256 key. WHY: the cell's stand-in
-        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng).unwrap(); // WHAT: opened. WHY: below
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap(); // WHAT: opened. WHY: below
         let point = key.public_key().as_ref().to_vec(); // WHAT: its point. WHY: the certificate holds it
         struct Held(EcdsaKeyPair, Vec<u8>); // WHAT: the key as rcgen signs with it. WHY: a certificate for it
         impl rcgen::RemoteKeyPair for Held {
@@ -545,18 +732,31 @@ mod tests {
                 &self.1 // WHAT: the point. WHY: rcgen writes it
             }
             fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
-                self.0.sign(&ring::rand::SystemRandom::new(), msg).map(|s| s.as_ref().to_vec()).map_err(|_| rcgen::Error::RemoteKeyError) // WHAT: DER. WHY: as a certificate holds it
+                self.0
+                    .sign(&ring::rand::SystemRandom::new(), msg)
+                    .map(|s| s.as_ref().to_vec())
+                    .map_err(|_| rcgen::Error::RemoteKeyError) // WHAT: DER. WHY: as a certificate holds it
             }
             fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
                 &rcgen::PKCS_ECDSA_P256_SHA256 // WHAT: ECDSA P-256 SHA-256. WHY: Citadel's
             }
         }
-        let pkcs8_again = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng).unwrap(); // WHAT: the same key again. WHY: one for rcgen, one for the signer
+        let pkcs8_again =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+                .unwrap(); // WHAT: the same key again. WHY: one for rcgen, one for the signer
         let pair = rcgen::KeyPair::from_remote(Box::new(Held(pkcs8_again, point))).unwrap(); // WHAT: the remote key. WHY: as on Windows
-        let cert = crate::cellkey::certificate_params("TEST", time::OffsetDateTime::now_utc()).unwrap().self_signed(&pair).unwrap().der().to_vec(); // WHAT: Citadel's certificate shape. WHY: as a new office's
+        let cert = crate::cellkey::certificate_params("TEST", time::OffsetDateTime::now_utc())
+            .unwrap()
+            .self_signed(&pair)
+            .unwrap()
+            .der()
+            .to_vec(); // WHAT: Citadel's certificate shape. WHY: as a new office's
         let current = Arc::new(Current::default()); // WHAT: no cell yet. WHY: set below
         current.set_config(server_config(cert.clone(), Arc::new(Ring(key))).unwrap()); // WHAT: the TLS settings. WHY: as at the cell's start
-        current.set_target(Some(Target { pipe: "test".into(), pid: 1 })); // WHAT: a running cell. WHY: below
+        current.set_target(Some(Target {
+            pipe: "test".into(),
+            pid: 1,
+        })); // WHAT: a running cell. WHY: below
         let (served_tx, served_rx) = tokio::sync::oneshot::channel::<()>(); // WHAT: told when the cell first answers. WHY: checked below
         current.on_served(Box::new(move || {
             let _ = served_tx.send(()); // WHAT: said. WHY: below
@@ -567,7 +767,10 @@ mod tests {
             Box::pin(async move {
                 assert_eq!(target.pid, 1, "the target set"); // WHAT: the cell asked for. WHY: as set
                 let (ours, theirs) = tokio::io::duplex(4096); // WHAT: a stand-in pipe. WHY: no Windows here
-                to_cell.send(theirs).await.map_err(|_| std::io::Error::other("no cell"))?; // WHAT: handed to the test's cell. WHY: below
+                to_cell
+                    .send(theirs)
+                    .await
+                    .map_err(|_| std::io::Error::other("no cell"))?; // WHAT: handed to the test's cell. WHY: below
                 Ok(Box::new(ours) as CellStream)
             })
         });
@@ -575,57 +778,114 @@ mod tests {
         let address = listener.local_addr().unwrap(); // WHAT: its address. WHY: the client connects to it
         tokio::spawn(serve(listener, current.clone(), connect, Caps::default())); // WHAT: the relay. WHY: under test
         let mut roots = rustls::RootCertStore::empty(); // WHAT: trust only the pinned certificate. WHY: as a pinning client
-        roots.add(rustls::pki_types::CertificateDer::from(cert.clone())).unwrap(); // WHAT: added. WHY: below
-        let mut client = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_root_certificates(roots).with_no_client_auth(); // WHAT: a TLS client. WHY: below
+        roots
+            .add(rustls::pki_types::CertificateDer::from(cert.clone()))
+            .unwrap(); // WHAT: added. WHY: below
+        let mut client = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth(); // WHAT: a TLS client. WHY: below
         client.alpn_protocols = vec![b"h2".to_vec(), ALPN.to_vec()]; // WHAT: what HttpClient offers. WHY: HTTP/1.1 must be chosen
         let tcp = tokio::net::TcpStream::connect(address).await.unwrap(); // WHAT: connected. WHY: below
-        let mut tls = tokio_rustls::TlsConnector::from(Arc::new(client)).connect(rustls::pki_types::ServerName::try_from("localhost").unwrap(), tcp).await.expect("the handshake, with the pinned certificate"); // WHAT: TLS. WHY: under test
-        assert_eq!(tls.get_ref().1.alpn_protocol(), Some(ALPN), "HTTP/1.1, as Citadel served"); // WHAT: the protocol. WHY: below
-        assert_eq!(tls.get_ref().1.peer_certificates().unwrap()[0].as_ref(), cert.as_slice(), "the pinned certificate"); // WHAT: the same certificate. WHY: the computers' pins
+        let mut tls = tokio_rustls::TlsConnector::from(Arc::new(client))
+            .connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                tcp,
+            )
+            .await
+            .expect("the handshake, with the pinned certificate"); // WHAT: TLS. WHY: under test
+        assert_eq!(
+            tls.get_ref().1.alpn_protocol(),
+            Some(ALPN),
+            "HTTP/1.1, as Citadel served"
+        ); // WHAT: the protocol. WHY: below
+        assert_eq!(
+            tls.get_ref().1.peer_certificates().unwrap()[0].as_ref(),
+            cert.as_slice(),
+            "the pinned certificate"
+        ); // WHAT: the same certificate. WHY: the computers' pins
         let mut from_relay = from_relay; // WHAT: the cell's side. WHY: below
-        tls.write_all(b"GET /v1/hello HTTP/1.1\r\n\r\n").await.unwrap(); // WHAT: a request. WHY: relayed
+        tls.write_all(b"GET /v1/hello HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap(); // WHAT: a request. WHY: relayed
         let mut cell = from_relay.recv().await.unwrap(); // WHAT: the cell's end of this connection. WHY: below
         let mut header = [0u8; 28]; // WHAT: the PROXY header. WHY: first
         cell.read_exact(&mut header).await.unwrap(); // WHAT: read. WHY: checked
-        assert_eq!(header.to_vec(), proxy_v2(tls.get_ref().0.local_addr().unwrap(), address), "the caller's real address first"); // WHAT: as the caller is. WHY: the cell's limits
+        assert_eq!(
+            header.to_vec(),
+            proxy_v2(tls.get_ref().0.local_addr().unwrap(), address),
+            "the caller's real address first"
+        ); // WHAT: as the caller is. WHY: the cell's limits
         let mut line = [0u8; 26]; // WHAT: the request. WHY: after the header
         cell.read_exact(&mut line).await.unwrap(); // WHAT: read. WHY: checked
-        assert_eq!(&line, b"GET /v1/hello HTTP/1.1\r\n\r\n", "the request, as sent"); // WHAT: unchanged. WHY: plain bytes relayed
+        assert_eq!(
+            &line, b"GET /v1/hello HTTP/1.1\r\n\r\n",
+            "the request, as sent"
+        ); // WHAT: unchanged. WHY: plain bytes relayed
         cell.write_all(b"ok").await.unwrap(); // WHAT: the answer. WHY: back through TLS
         let mut back = [0u8; 2]; // WHAT: what the caller gets. WHY: checked
         tls.read_exact(&mut back).await.unwrap(); // WHAT: read. WHY: below
         assert_eq!(&back, b"ok", "the cell's answer, back over TLS"); // WHAT: carried. WHY: both ways
         drop(tls); // WHAT: the caller hangs up. WHY: the connection ends, and its first answer is noted
         drop(cell); // WHAT: the cell's side closes. WHY: likewise
-        assert!(matches!(tokio::time::timeout(Duration::from_secs(5), served_rx).await, Ok(Ok(()))), "the server is told the cell has served"); // WHAT: told once. WHY: the forget command waits for it
+        assert!(
+            matches!(
+                tokio::time::timeout(Duration::from_secs(5), served_rx).await,
+                Ok(Ok(()))
+            ),
+            "the server is told the cell has served"
+        ); // WHAT: told once. WHY: the forget command waits for it
         current.set_target(None); // WHAT: the cell stopped. WHY: a new connection is closed
         let tcp = tokio::net::TcpStream::connect(address).await.unwrap(); // WHAT: another caller. WHY: below
         let mut closed = tcp; // WHAT: its socket. WHY: read below
         let mut nothing = [0u8; 1]; // WHAT: room for a byte. WHY: none comes
-        assert_eq!(closed.read(&mut nothing).await.unwrap_or(0), 0, "with no cell running, a connection is closed at once"); // WHAT: closed. WHY: nothing to relay to
+        assert_eq!(
+            closed.read(&mut nothing).await.unwrap_or(0),
+            0,
+            "with no cell running, a connection is closed at once"
+        ); // WHAT: closed. WHY: nothing to relay to
     }
 
     #[tokio::test]
     async fn one_set_of_caps_holds_across_both_listeners() {
         let current = Arc::new(Current::default()); // WHAT: no TLS settings, no cell. WHY: a connection is counted before anything else
-        let connect: Connect = Arc::new(|_| Box::pin(async { Err(std::io::Error::other("no cell")) })); // WHAT: never reached. WHY: as above
+        let connect: Connect =
+            Arc::new(|_| Box::pin(async { Err(std::io::Error::other("no cell")) })); // WHAT: never reached. WHY: as above
         let caps = Caps::new(3, 2); // WHAT: 3 in all, 2 from one machine. WHY: small numbers show the rule
-        let (one, two) = (tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(), tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()); // WHAT: two listeners. WHY: stand in for IPv4 and IPv6
+        let (one, two) = (
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        ); // WHAT: two listeners. WHY: stand in for IPv4 and IPv6
         let (a, b) = (one.local_addr().unwrap(), two.local_addr().unwrap()); // WHAT: their addresses. WHY: below
         current.set_config(server_config(vec![0x30, 0], Arc::new(NoKey)).unwrap()); // WHAT: TLS settings, so a connection waits in its handshake. WHY: it holds its slot meanwhile
-        current.set_target(Some(Target { pipe: "x".into(), pid: 1 })); // WHAT: a cell. WHY: as above
+        current.set_target(Some(Target {
+            pipe: "x".into(),
+            pid: 1,
+        })); // WHAT: a cell. WHY: as above
         tokio::spawn(serve(one, current.clone(), connect.clone(), caps.clone())); // WHAT: one listener. WHY: below
         tokio::spawn(serve(two, current.clone(), connect, caps)); // WHAT: the other, sharing the caps. WHY: under test
         let held = |address| async move { tokio::net::TcpStream::connect(address).await.unwrap() }; // WHAT: a connection that sends nothing. WHY: it holds its slot
         let closed = |mut s: tokio::net::TcpStream| async move {
             let mut byte = [0u8; 1]; // WHAT: room for a byte. WHY: none comes
-            matches!(tokio::time::timeout(Duration::from_millis(500), s.read(&mut byte)).await, Ok(Ok(0) | Err(_))) // WHAT: closed at once. WHY: a still-open one times out instead
+            matches!(
+                tokio::time::timeout(Duration::from_millis(500), s.read(&mut byte)).await,
+                Ok(Ok(0) | Err(_))
+            ) // WHAT: closed at once. WHY: a still-open one times out instead
         };
         let first = held(a).await; // WHAT: one on the first listener. WHY: below
         let second = held(b).await; // WHAT: one on the second, the same machine. WHY: below
         tokio::time::sleep(Duration::from_millis(100)).await; // WHAT: both accepted. WHY: counted
-        assert!(closed(held(a).await).await, "a third from the same machine is closed on either listener: 2 per machine across both"); // WHAT: refused. WHY: the per-machine cap is shared
-        assert!(!closed(first).await && !closed(second).await, "the first two still wait in their handshakes"); // WHAT: held. WHY: within the caps
+        assert!(
+            closed(held(a).await).await,
+            "a third from the same machine is closed on either listener: 2 per machine across both"
+        ); // WHAT: refused. WHY: the per-machine cap is shared
+        assert!(
+            !closed(first).await && !closed(second).await,
+            "the first two still wait in their handshakes"
+        ); // WHAT: held. WHY: within the caps
     }
 
     /// A key that never signs, for connections that never get that far.
@@ -641,7 +901,13 @@ mod tests {
     #[test]
     fn a_signing_failure_is_noted_and_counts_for_two_minutes() {
         note_sign_failure(1_000_000); // WHAT: a failure at a moment. WHY: below
-        assert!(sign_trouble(1_000_000 + 60), "a minute later the cell shows as not serving"); // WHAT: noted. WHY: /api/v1/office
-        assert!(!sign_trouble(1_000_000 + SIGN_TROUBLE_FOR), "after two minutes without another, it doesn't"); // WHAT: cleared. WHY: a failure that stops
+        assert!(
+            sign_trouble(1_000_000 + 60),
+            "a minute later the cell shows as not serving"
+        ); // WHAT: noted. WHY: /api/v1/office
+        assert!(
+            !sign_trouble(1_000_000 + SIGN_TROUBLE_FOR),
+            "after two minutes without another, it doesn't"
+        ); // WHAT: cleared. WHY: a failure that stops
     }
 }

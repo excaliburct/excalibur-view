@@ -34,7 +34,9 @@ const PROGRAM: &str = "fabwire"; // WHAT: the program's name. WHY: the one progr
 
 /// Whether a key is the one Fabwire made: its name begins with the program's name.
 pub(crate) fn is_the_program(who: &Who) -> bool {
-    who.key.as_ref().is_some_and(|k| k.name.trim().to_lowercase().starts_with(PROGRAM)) // WHAT: the key's name, read as Fabwire names it. WHY: any administrator can make a sync key; only Fabwire's sets a manifest or keeps a crew (crate::crew)
+    who.key
+        .as_ref()
+        .is_some_and(|k| k.name.trim().to_lowercase().starts_with(PROGRAM)) // WHAT: the key's name, read as Fabwire names it. WHY: any administrator can make a sync key; only Fabwire's sets a manifest or keeps a crew (crate::crew)
 }
 
 /// What a tablet account may reach of one job: the sets and files its manifest lets its audience have.
@@ -155,7 +157,8 @@ pub async fn put(
 /// `items` with every exact repeat of an earlier item taken out, order kept.
 fn once<T: serde::Serialize>(items: &mut Vec<T>) {
     let mut seen = HashSet::new(); // WHAT: each item as text, as met. WHY: an item met before is a repeat
-    items.retain(|item| serde_json::to_string(item).map_or(true, |text| seen.insert(text))); // WHAT: only the first of each kept. WHY: an item that can't be written as text is kept, never dropped quietly
+    items.retain(|item| serde_json::to_string(item).map_or(true, |text| seen.insert(text)));
+    // WHAT: only the first of each kept. WHY: an item that can't be written as text is kept, never dropped quietly
 }
 
 /// Checks a manifest against the project and keeps it when it changed.

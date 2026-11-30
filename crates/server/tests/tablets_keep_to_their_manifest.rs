@@ -287,7 +287,11 @@ fn a_job(office: &Office) -> Job {
     }
     for job in [&project, &other] {
         for person in ["usr_sam", "usr_eve", FAY, SID, NAN] {
-            office.post(admin, &format!("/projects/{job}/people"), json!({ "person": person })); // WHAT: the office and the three viewers on each job's crew. WHY: a Fabwire job with nobody named is the office's only, so the shop and field see it only once they are on its crew, as Fabwire puts them (the review of 0.8.0)
+            office.post(
+                admin,
+                &format!("/projects/{job}/people"),
+                json!({ "person": person }),
+            ); // WHAT: the office and the three viewers on each job's crew. WHY: a Fabwire job with nobody named is the office's only, so the shop and field see it only once they are on its crew, as Fabwire puts them (the review of 0.8.0)
         }
     }
     let fab = "10 SHOP DRAWINGS/10.4 FOR FABRICATION"; // WHAT: where released sheets are. WHY: as Fabwire files them
@@ -689,20 +693,47 @@ fn a_ticket_box_is_signed_only_by_the_accounts_its_kind_allows() {
         office.post(
             &office.sync,
             &format!("/sets/{ticket}/signoffs"),
-            json!([line("Loaded by", "loaded_by"), line("Driver", "driver"), line("Received by", "received_by")]),
+            json!([
+                line("Loaded by", "loaded_by"),
+                line("Driver", "driver"),
+                line("Received by", "received_by")
+            ]),
         ) // WHAT: the three lines asked for. WHY: as Fabwire asks a ticket's.
     };
     let ids = |lines: &Value| -> Vec<String> {
         ["loaded_by", "driver", "received_by"]
             .iter()
             .map(|r| {
-                lines.as_array().unwrap().iter().find(|l| l["ref"] == format!("ship:{r}").as_str()).unwrap()["id"].as_str().unwrap().to_string()
+                lines
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|l| l["ref"] == format!("ship:{r}").as_str())
+                    .unwrap()["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
             })
             .collect() // WHAT: each line's id, in the box order. WHY: signed by id
     };
-    let pad = json!({ "name": "Someone", "strokes": [[[20.0, 100.0], [80.0, 30.0], [140.0, 100.0]]] }); // WHAT: a signature. WHY: what each tries to sign with.
-    let sign = |who: &str, id: &str| office.ask(who, "POST", &format!("/signoffs/{id}/sign"), Some(pad.clone())).0;
-    let bad = office.ask(&office.sync, "POST", &format!("/sets/{}/signoffs", job.id("set_ticket2")), Some(json!([{ "label": "x", "ref": "x", "role": "boss" }]))); // WHAT: a role that is no box. WHY: refused whole.
+    let pad =
+        json!({ "name": "Someone", "strokes": [[[20.0, 100.0], [80.0, 30.0], [140.0, 100.0]]] }); // WHAT: a signature. WHY: what each tries to sign with.
+    let sign = |who: &str, id: &str| {
+        office
+            .ask(
+                who,
+                "POST",
+                &format!("/signoffs/{id}/sign"),
+                Some(pad.clone()),
+            )
+            .0
+    };
+    let bad = office.ask(
+        &office.sync,
+        "POST",
+        &format!("/sets/{}/signoffs", job.id("set_ticket2")),
+        Some(json!([{ "label": "x", "ref": "x", "role": "boss" }])),
+    ); // WHAT: a role that is no box. WHY: refused whole.
     assert_eq!(bad.0, 400, "{}", bad.1);
     let two = ids(&ask(job.id("set_ticket2"), true)); // WHAT: load 2's lines, with kinds. WHY: the shop and the field try them.
     assert_eq!(sign(&office.sid, &two[1]), 403); // WHAT: the shop signs Driver. WHY: field or office only.
@@ -715,7 +746,16 @@ fn a_ticket_box_is_signed_only_by_the_accounts_its_kind_allows() {
         assert_eq!(sign(&office.eve, id), 200); // WHAT: the office signs every box. WHY: it may.
     }
     let four = ids(&ask(job.id("set_loadlog"), false)); // WHAT: lines asked with no kind. WHY: asked before kinds existed.
-    assert_eq!(office.get(&office.sync, &format!("/sets/{}/signoffs", job.id("set_loadlog"))).1[0].get("role"), None); // WHAT: none says a kind. WHY: nothing was sent.
+    assert_eq!(
+        office
+            .get(
+                &office.sync,
+                &format!("/sets/{}/signoffs", job.id("set_loadlog"))
+            )
+            .1[0]
+            .get("role"),
+        None
+    ); // WHAT: none says a kind. WHY: nothing was sent.
     let again = ids(&ask(job.id("set_loadlog"), true)); // WHAT: the same lines asked again with kinds. WHY: a kind is given to a line that had none.
     assert_eq!(four, again); // WHAT: the same lines. WHY: asking again makes no doubles.
     assert_eq!(sign(&office.sid, &again[2]), 403); // WHAT: now held to its kind. WHY: the rule reaches lines asked before it.
@@ -726,7 +766,15 @@ fn a_job_pushed_empty_drops_off_every_tablet() {
     let office = an_office(); // WHAT: a fresh office. WHY: nothing from another test.
     let job = a_job(&office); // WHAT: the job. WHY: under test.
     assert_eq!(office.put(&office.sync, &job.project, &steel(&job)).0, 200); // WHAT: the live manifest. WHY: Fay has the job on her tablet.
-    assert_eq!(office.get(&office.fay, "/tablet").1.as_array().unwrap().len(), 1); // WHAT: one job on her list. WHY: before it leaves active.
+    assert_eq!(
+        office
+            .get(&office.fay, "/tablet")
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    ); // WHAT: one job on her list. WHY: before it leaves active.
     let mut empty = steel(&job); // WHAT: the example emptied. WHY: what Fabwire pushes when a job completes, goes on hold or is cancelled.
     empty["sections"] = json!({ "shop": [], "field": [] });
     for part in ["sheets", "documents", "loads", "todo"] {
@@ -735,7 +783,28 @@ fn a_job_pushed_empty_drops_off_every_tablet() {
     empty["traveler"] = Value::Null;
     empty["loading"] = Value::Null;
     assert_eq!(office.put(&office.sync, &job.project, &empty).0, 200); // WHAT: pushed. WHY: the same route, nothing in it.
-    assert_eq!(office.get(&office.fay, "/tablet").1.as_array().unwrap().len(), 0); // WHAT: her list is empty. WHY: the job dropped off.
-    assert_eq!(office.get(&office.eve, "/tablet").1.as_array().unwrap().len(), 0); // WHAT: the office's too. WHY: nothing for any tablet.
-    assert_eq!(office.get(&office.fay, &format!("/sets/{}", job.id("set_s101"))).0, 404); // WHAT: its sheet gone for her. WHY: the empty manifest reaches nothing.
+    assert_eq!(
+        office
+            .get(&office.fay, "/tablet")
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    ); // WHAT: her list is empty. WHY: the job dropped off.
+    assert_eq!(
+        office
+            .get(&office.eve, "/tablet")
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    ); // WHAT: the office's too. WHY: nothing for any tablet.
+    assert_eq!(
+        office
+            .get(&office.fay, &format!("/sets/{}", job.id("set_s101")))
+            .0,
+        404
+    ); // WHAT: its sheet gone for her. WHY: the empty manifest reaches nothing.
 }

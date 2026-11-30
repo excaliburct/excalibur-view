@@ -533,13 +533,17 @@ pub fn box_words(which: &str) -> &'static str {
 /// Whether a box is waiting for a signature on this tablet: its line is there and open.
 #[must_use] // WHAT: the answer is the point. WHY: dropping it is a mistake
 pub fn open_box(b: &TicketBox, who: Audience) -> bool {
-    b.line.as_ref().is_some_and(|l| l.status == "open") && may_sign(&b.which, who) // WHAT: a live open line, and a box this tablet's account may sign. WHY: only a line the server has can be signed, and only by the accounts the owner's rule allows (the server says no to the rest)
+    b.line.as_ref().is_some_and(|l| l.status == "open") && may_sign(&b.which, who)
+    // WHAT: a live open line, and a box this tablet's account may sign. WHY: only a line the server has can be signed, and only by the accounts the owner's rule allows (the server says no to the rest)
 }
 
 /// Who is holding this tablet: the shop, the field, or both (the office).
 #[must_use] // WHAT: the answer is the point. WHY: dropping it is a mistake
 pub fn holder(job: &TabletView) -> Audience {
-    Audience { shop: job.shop, field: job.field } // WHAT: the account's audience as the server named it. WHY: the same rule the server signs by
+    Audience {
+        shop: job.shop,
+        field: job.field,
+    } // WHAT: the account's audience as the server named it. WHY: the same rule the server signs by
 }
 
 /// Whether a box is signed, in the office or here, and by whom.
@@ -562,9 +566,11 @@ pub fn next_box(load: &Load, field_first: bool, who: Audience) -> Option<&Ticket
     } else {
         ["loaded_by", "driver", "received_by"]
     }; // WHAT: who signs first here. WHY: a field tablet is at the receiving end
-    order
-        .iter()
-        .find_map(|w| load.boxes.iter().find(|b| b.which == *w && open_box(b, who))) // WHAT: the first open one in that order. WHY: the one big button
+    order.iter().find_map(|w| {
+        load.boxes
+            .iter()
+            .find(|b| b.which == *w && open_box(b, who))
+    }) // WHAT: the first open one in that order. WHY: the one big button
 }
 
 /// The sheets a filter and a search leave, by sheet number.
@@ -3696,17 +3702,34 @@ mod tests {
     fn a_tablet_is_offered_only_the_sign_buttons_its_account_may_use() {
         let mut view = steel_view(); // WHAT: the steel job. WHY: load 2 has the three boxes.
         for b in &mut view.manifest.loads[0].boxes {
-            b.line = Some(BoxLine { id: format!("so_{}", b.which), status: "open".into(), signer: String::new(), signed: String::new() }); // WHAT: every box's line open. WHY: each is offered or not by its account alone
+            b.line = Some(BoxLine {
+                id: format!("so_{}", b.which),
+                status: "open".into(),
+                signer: String::new(),
+                signed: String::new(),
+            }); // WHAT: every box's line open. WHY: each is offered or not by its account alone
         }
         let load = &view.manifest.loads[0]; // WHAT: load 2. WHY: under test.
         let open = |shop: bool, field: bool| -> Vec<&str> {
             let who = Audience { shop, field }; // WHAT: the account's audience. WHY: what the tablet is told
-            load.boxes.iter().filter(|b| open_box(b, who)).map(|b| b.which.as_str()).collect() // WHAT: the boxes with a Sign button. WHY: the rule's own answer
+            load.boxes
+                .iter()
+                .filter(|b| open_box(b, who))
+                .map(|b| b.which.as_str())
+                .collect() // WHAT: the boxes with a Sign button. WHY: the rule's own answer
         };
         assert_eq!(open(true, false), ["loaded_by"]); // WHAT: the shop. WHY: Loaded by only.
         assert_eq!(open(false, true), ["loaded_by", "driver", "received_by"]); // WHAT: the field. WHY: all three.
         assert_eq!(open(true, true), ["loaded_by", "driver", "received_by"]); // WHAT: the office, which is both. WHY: all three.
         assert_eq!(open(false, false), Vec::<&str>::new()); // WHAT: neither crew. WHY: none.
-        assert!(next_box(load, true, Audience { shop: true, field: false }).is_some_and(|b| b.which == "loaded_by")); // WHAT: the shop's big button. WHY: skips the boxes it may not sign.
+        assert!(next_box(
+            load,
+            true,
+            Audience {
+                shop: true,
+                field: false
+            }
+        )
+        .is_some_and(|b| b.which == "loaded_by")); // WHAT: the shop's big button. WHY: skips the boxes it may not sign.
     }
 }
