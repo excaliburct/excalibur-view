@@ -1,26 +1,42 @@
-NEW LETTERS MATCH THE DRAWING
+A SIMPLE SCREEN FOR THE SHOP AND THE FIELD
 
-Most drawings only carry the letters they already use. Before, typing a
-letter that wasn't one of them turned the whole note into Helvetica. Now
-View uses the same font from your computer, for example Arial or Arial
-Bold, so the note still matches the sheet. A small note at the bottom says
-when it did: "Typed in Arial because the drawing's font didn't include
-those letters." Turning on Bold or Italic works the same way.
+Shop and field accounts on a tablet now get a simple layout: their jobs,
+then big buttons for Drawings, Shipping and Documents. No folder tree, no
+clutter. The office keeps the full layout on its computers.
 
-IF THE FONT ISN'T ON YOUR COMPUTER
+ONLY RELEASED DRAWINGS
 
-View uses the closest font that spaces its letters the same way, such as
-Liberation Sans for Arial, and says which. Helvetica is used only when
-nothing else fits.
+The shop and field see released sheets only. A new revision shows a NEW
+badge.
 
-FONT LICENCES ARE RESPECTED
+SHIPPING SIGNED ON THE TABLET
 
-Some fonts don't allow themselves to be saved inside a file. View never
-puts one of those in a drawing. It uses the next one that is allowed, and
-tells you in one sentence.
+Shipping tickets are signed right on the tablet, each line only by the
+people allowed to sign it.
 
-YOUR NOTES STAY PUT
+THE OFFICE DECIDES WHAT EACH TABLET SHOWS
 
-If every letter you type is already in the drawing, nothing about the font
-changes. A changed note keeps its place, size and alignment, and a sheet
-only carries one copy of a font however many notes you change.
+The office picks what the shop and the field see on each job, pins
+documents like a site plan or bolt form, and names the crew. A job shows on
+a tablet once it has a crew.
+
+YOUR SCALE STAYS PUT
+
+A scale you set on a sheet is now kept by the office server, so every
+computer measures with it. A scale that can't be right is refused, and a
+measurement taken at a different scale than its sheet is flagged.
+
+EDIT TEXT
+
+Only the words under your pointer are outlined now. Turn on Text Outlines
+to see every box. The edit box opens right on top of the words, and tables
+and headings are read one cell at a time.
+
+If you type a letter the drawing's font doesn't have, View uses the same
+font from your computer, like Arial, so the note still matches the sheet.
+Fonts that don't allow being saved inside a file are never put in one.
+
+SECURITY
+
+The parts View uses to check its updates and to store passwords were
+brought up to date. Nothing changes for you, and your password still works.
