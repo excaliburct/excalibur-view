@@ -59,10 +59,22 @@ pub const VIEW: Product = Product {
     database: "hyperview.sqlite", // WHAT: the store's file. WHY: Config::database.
     blobs: "files",               // WHAT: the drawings by digest. WHY: Config::blobs.
     counts: &[
-        "people", "projects", "sets", "sheets", "markups", "chests", "folders", "files", "audit", "cad_drawings", "cad_versions", "arch_jobs", "arch_checkins",
+        "people",
+        "projects",
+        "sets",
+        "sheets",
+        "markups",
+        "chests",
+        "folders",
+        "files",
+        "audit",
+        "cad_drawings",
+        "cad_versions",
+        "arch_jobs",
+        "arch_checkins",
     ], // WHAT: what the drill counts, CAD's drawings and versions and Archetype's jobs and check-ins too. WHY: the records a shop would miss.
-    references: view_references,  // WHAT: the digest columns. WHY: below.
-    record: view_record,          // WHAT: the newest drawing set. WHY: the record the drill opens.
+    references: view_references, // WHAT: the digest columns. WHY: below.
+    record: view_record,         // WHAT: the newest drawing set. WHY: the record the drill opens.
 };
 
 fn view_references(db: &Connection) -> Result<BTreeSet<String>> {
@@ -137,7 +149,8 @@ pub fn parse_name(product: &str, name: &str) -> Option<time::OffsetDateTime> {
     let n = |a: usize, z: usize| rest[a..z].parse::<u32>().ok(); // WHAT: a number from the name. WHY: each field below.
     let byte = |a: usize, z: usize| u8::try_from(n(a, z)?).ok(); // WHAT: a two-digit field as a byte. WHY: two digits always fit, so nothing is cut as the cast could
     let month = time::Month::try_from(byte(4, 6)?).ok()?; // WHAT: the month. WHY: a 13th month is refused.
-    let date = time::Date::from_calendar_date(i32::try_from(n(0, 4)?).ok()?, month, byte(6, 8)?).ok()?; // WHAT: the day, in its four-digit year. WHY: a 32nd day is refused, not rolled over.
+    let date =
+        time::Date::from_calendar_date(i32::try_from(n(0, 4)?).ok()?, month, byte(6, 8)?).ok()?; // WHAT: the day, in its four-digit year. WHY: a 32nd day is refused, not rolled over.
     let t = time::Time::from_hms(byte(9, 11)?, byte(11, 13)?, byte(13, 15)?).ok()?; // WHAT: the time. WHY: the same.
     Some(time::PrimitiveDateTime::new(date, t).assume_utc()) // WHAT: the moment. WHY: names are written in UTC.
 }
@@ -281,7 +294,8 @@ pub fn others_can_change(work: &Path) -> Option<String> {
 #[cfg(unix)]
 fn my_uid() -> u32 {
     #[cfg(test)]
-    if let Some(u) = PRETEND_UID.with(std::cell::Cell::get) { // WHAT: the account a test pretends to be. WHY: read from its cell
+    if let Some(u) = PRETEND_UID.with(std::cell::Cell::get) {
+        // WHAT: the account a test pretends to be. WHY: read from its cell
         return u;
     } // WHAT: the tests' other account. WHY: proves a stranger's file is refused, without being root.
     nix::unistd::getuid().as_raw() // WHAT: this process's account. WHY: its own files are trusted.
@@ -824,7 +838,8 @@ impl Target {
                     bail!("{key} is already there; a backup is never written over");
                 } // WHAT: refuse an overwrite. WHY: what was sent stays as it was sent.
                 #[cfg(test)]
-                if let Some(n) = FAIL_PUT_AFTER.with(std::cell::Cell::get) { // WHAT: the uploads left before a planted failure. WHY: read from its cell
+                if let Some(n) = FAIL_PUT_AFTER.with(std::cell::Cell::get) {
+                    // WHAT: the uploads left before a planted failure. WHY: read from its cell
                     if n == 0 {
                         bail!("a planted upload failure");
                     }
@@ -843,7 +858,10 @@ impl Target {
                 let part = dst.with_extension("part"); // WHAT: a temporary name. WHY: a half copy is never taken for a whole one.
                 std::fs::copy(local, &part)
                     .with_context(|| format!("copying to {}", part.display()))?; // WHAT: copy it. WHY: the upload.
-                std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()?; // WHAT: onto the disk, the file opened for writing. WHY: a power cut must not leave a short file under a good name; Windows refuses to flush a file opened read-only (Access is denied), which failed every night to a folder target there.
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&part)?
+                    .sync_all()?; // WHAT: onto the disk, the file opened for writing. WHY: a power cut must not leave a short file under a good name; Windows refuses to flush a file opened read-only (Access is denied), which failed every night to a folder target there.
                 std::fs::rename(&part, &dst)?; // WHAT: the real name. WHY: only now is it whole.
                 Ok(())
             }
@@ -1292,7 +1310,8 @@ impl TarOut<'_> {
         if name.len() > 99 || !key_ok(name) {
             bail!("an archive name must be short and plain: {name}");
         } // WHAT: the names we write. WHY: the reader refuses anything else.
-        if size >= 0o77_777_777_777 { // WHAT: the largest size ustar's eleven octal digits hold. WHY: the same number, its digits grouped
+        if size >= 0o77_777_777_777 {
+            // WHAT: the largest size ustar's eleven octal digits hold. WHY: the same number, its digits grouped
             bail!("{name} is too big for the archive ({size} bytes)");
         } // WHAT: ustar's size limit (8 GiB). WHY: refuse rather than write a broken archive.
         let mut h = [0u8; 512]; // WHAT: the header block. WHY: ustar's fixed layout.
@@ -1326,13 +1345,20 @@ impl TarOut<'_> {
 /// Reads an archive into a folder. Refuses anything that isn't a short plain file name: a damaged or planted
 /// archive can never write outside `into`.
 fn untar(r: &mut dyn Read, into: &Path, limit: u64, expect: &[(&str, u64)]) -> Result<Vec<String>> {
-    untar_with(r, into, limit, &|name| expect.iter().find(|(n, _)| *n == name).map(|&(_, cap)| cap)) // WHAT: the names expected, each with its cap. WHY: the catalog's fixed list
+    untar_with(r, into, limit, &|name| {
+        expect.iter().find(|(n, _)| *n == name).map(|&(_, cap)| cap)
+    }) // WHAT: the names expected, each with its cap. WHY: the catalog's fixed list
 }
 
 /// [`untar`], with the names allowed and each one's cap decided by `cap`
 /// (`None` refuses the name). The Citadel cell's bundle names its files by
 /// their fingerprints, which aren't known before it is read.
-pub(crate) fn untar_with(r: &mut dyn Read, into: &Path, limit: u64, cap: &dyn Fn(&str) -> Option<u64>) -> Result<Vec<String>> {
+pub(crate) fn untar_with(
+    r: &mut dyn Read,
+    into: &Path,
+    limit: u64,
+    cap: &dyn Fn(&str) -> Option<u64>,
+) -> Result<Vec<String>> {
     let mut names = Vec::new(); // WHAT: what came out. WHY: the caller checks it.
     let mut total = 0u64; // WHAT: bytes so far. WHY: a planted archive can't fill the disk.
     loop {
@@ -1351,7 +1377,8 @@ pub(crate) fn untar_with(r: &mut dyn Read, into: &Path, limit: u64, cap: &dyn Fn
             .ok_or_else(|| anyhow!("a damaged archive header"))?; // WHAT: the header's own checksum. WHY: a damaged header is refused.
         let mut blank = h;
         blank[148..156].copy_from_slice(b"        "); // WHAT: blanks where the sum goes. WHY: the rule it was made with.
-        if blank.iter().map(|&b| u32::from(b)).sum::<u32>() != stored { // WHAT: the header summed, each byte widened. WHY: compared with the checksum it carries
+        if blank.iter().map(|&b| u32::from(b)).sum::<u32>() != stored {
+            // WHAT: the header summed, each byte widened. WHY: compared with the checksum it carries
             bail!("a damaged archive header");
         } // WHAT: compare. WHY: never act on a damaged header.
         if h[156] != b'0' && h[156] != 0 {
@@ -1428,7 +1455,7 @@ pub struct Manifest {
 pub struct CitadelCopy {
     pub name: String, // WHAT: the backup's file name in the cell's Backups folder. WHY: what a restore puts back
     pub sha256: String, // WHAT: its fingerprint. WHY: the drill checks the bytes
-    pub bytes: u64, // WHAT: its size. WHY: likewise
+    pub bytes: u64,   // WHAT: its size. WHY: likewise
 }
 
 /// The name the cell's backup has inside a catalog.
@@ -1445,7 +1472,8 @@ pub fn newest_citadel_backup(folder: &Path) -> Option<(PathBuf, String, u64)> {
         .filter_map(|e| {
             let meta = std::fs::symlink_metadata(e.path()).ok()?; // WHAT: the entry, never followed. WHY: a link is never packed
             let name = e.file_name().to_string_lossy().into_owned(); // WHAT: its name. WHY: kept in the manifest
-            (meta.file_type().is_file() && name.to_ascii_lowercase().ends_with(".zip")).then(|| (meta.modified().ok(), e.path(), name, meta.len())) // WHAT: a finished zip. WHY: Citadel's backups
+            (meta.file_type().is_file() && name.to_ascii_lowercase().ends_with(".zip"))
+                .then(|| (meta.modified().ok(), e.path(), name, meta.len())) // WHAT: a finished zip. WHY: Citadel's backups
         })
         .max_by_key(|(when, ..)| *when) // WHAT: the newest. WHY: last night's
         .map(|(_, path, name, len)| (path, name, len))
@@ -1502,7 +1530,7 @@ const OWNER_CAP: u64 = 4 * 1024; // WHAT: the largest owner marker read. WHY: a 
 /// folder would each prune the other's catalogs as their own; this marker makes the second one refuse (audit M2).
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Owner {
-    pub format: String, // WHAT: OWNER_FORMAT. WHY: as above.
+    pub format: String,       // WHAT: OWNER_FORMAT. WHY: as above.
     pub product: String, // WHAT: "view". WHY: one bucket may hold several products' folders, each with its own owner.
     pub installation: String, // WHAT: the office's installation id. WHY: the one thing compared.
     pub since: String, // WHAT: when the target was first used. WHY: a person reading it knows how long it has been this office's.
@@ -1515,7 +1543,9 @@ fn owner_key(product: &str) -> String {
 
 /// An installation id as the server makes them: a short word, `_`, hex. Anything else is refused.
 fn is_installation(s: &str) -> bool {
-    (1..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') // WHAT: plain characters, short. WHY: it is printed in the log and compared; a planted marker can't carry anything else.
+    (1..=64).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') // WHAT: plain characters, short. WHY: it is printed in the log and compared; a planted marker can't carry anything else.
 }
 
 /// The office's installation id from a database (the backup's consistent copy). The server makes it as it first starts.
@@ -1544,11 +1574,15 @@ pub fn installation_of(db: &Path) -> Result<String> {
 fn company_of(db: &Path) -> Option<String> {
     use rusqlite::OptionalExtension; // WHAT: a row that may be missing. WHY: an office not set up yet has none.
     let c = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?; // WHAT: read-only. WHY: the copy is never changed.
-    c.query_row("SELECT value FROM settings WHERE key = ?1", [crate::api::settings::COMPANY], |r| r.get::<_, String>(0))
-        .optional()
-        .ok()
-        .flatten()
-        .map(|s| s.chars().filter(|c| !c.is_control()).take(200).collect()) // WHAT: printable, at most 200 characters. WHY: shown in the drill's log line
+    c.query_row(
+        "SELECT value FROM settings WHERE key = ?1",
+        [crate::api::settings::COMPANY],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .map(|s| s.chars().filter(|c| !c.is_control()).take(200).collect()) // WHAT: printable, at most 200 characters. WHY: shown in the drill's log line
 }
 
 impl Target {
@@ -1580,7 +1614,10 @@ impl Target {
                 let text = self.rclone(&["lsjson", remote, "--files-only"])?; // WHAT: the top level only (lsjson doesn't recurse by default). WHY: the marker sits there.
                 let items: Vec<Item> =
                     serde_json::from_str(if text.trim().is_empty() { "[]" } else { &text })?;
-                Ok(items.into_iter().map(|i| (i.name, u64::try_from(i.size).unwrap_or(0))).collect()) // WHAT: name and size, a negative size read as nought. WHY: exactly what `.max(0) as u64` gave
+                Ok(items
+                    .into_iter()
+                    .map(|i| (i.name, u64::try_from(i.size).unwrap_or(0)))
+                    .collect()) // WHAT: name and size, a negative size read as nought. WHY: exactly what `.max(0) as u64` gave
             }
         }
     }
@@ -1594,7 +1631,9 @@ impl Target {
     /// The exit code: 3 when the target couldn't be reached, 2 when its marker is refused.
     pub fn owner(&self, product: &str, scratch: &Path) -> std::result::Result<Option<Owner>, Exit> {
         let key = owner_key(product); // WHAT: its name. WHY: looked for at the top.
-        let top = self.top().map_err(|e| refuse(3, format!("listing {} failed: {e:#}", self.words())))?; // WHAT: the top level. WHY: an unreadable target is a failed night, not a new target
+        let top = self
+            .top()
+            .map_err(|e| refuse(3, format!("listing {} failed: {e:#}", self.words())))?; // WHAT: the top level. WHY: an unreadable target is a failed night, not a new target
         let Some((_, size)) = top.into_iter().find(|(n, _)| *n == key) else {
             return Ok(None);
         }; // WHAT: not there. WHY: a new target, adopted by the caller.
@@ -1603,11 +1642,13 @@ impl Target {
         } // WHAT: refuse a giant unfetched. WHY: it would fill the disk.
         let local = scratch.join(".owner.json"); // WHAT: where it lands. WHY: in the job's own folder.
         let _ = std::fs::remove_file(&local); // WHAT: no leftover. WHY: a copy fails on some systems over a file.
-        self.get(&key, &local).map_err(|e| refuse(3, format!("fetching {key} failed: {e:#}")))?; // WHAT: fetch it. WHY: read below.
+        self.get(&key, &local)
+            .map_err(|e| refuse(3, format!("fetching {key} failed: {e:#}")))?; // WHAT: fetch it. WHY: read below.
         let bytes = read_capped(&local, OWNER_CAP); // WHAT: read it, within the cap. WHY: the listing could have lied.
         let _ = std::fs::remove_file(&local); // WHAT: tidy. WHY: kept nowhere.
         let bytes = bytes.map_err(|e| refuse(2, format!("{key}: {e:#}")))?;
-        let o: Owner = serde_json::from_slice(&bytes).map_err(|e| refuse(2, format!("{key} doesn't read: {e}")))?; // WHAT: parse. WHY: a broken marker is a refusal, never a new target.
+        let o: Owner = serde_json::from_slice(&bytes)
+            .map_err(|e| refuse(2, format!("{key} doesn't read: {e}")))?; // WHAT: parse. WHY: a broken marker is a refusal, never a new target.
         if o.format != OWNER_FORMAT || o.product != product || !is_installation(&o.installation) {
             return Err(refuse(2, format!("{key} is not one this program writes")));
         } // WHAT: exactly as written. WHY: a planted marker can't say something else.
@@ -1620,7 +1661,12 @@ impl Target {
     /// # Errors
     ///
     /// The exit code: 3 when the target couldn't be reached, 2 when another office owns it.
-    pub fn claim(&self, product: &str, installation: &str, scratch: &Path) -> std::result::Result<String, Exit> {
+    pub fn claim(
+        &self,
+        product: &str,
+        installation: &str,
+        scratch: &Path,
+    ) -> std::result::Result<String, Exit> {
         if let Some(o) = self.owner(product, scratch)? {
             if o.installation == installation {
                 return Ok(format!("target belongs to this office ({installation})"));
@@ -1642,10 +1688,16 @@ impl Target {
         let _ = std::fs::remove_file(&local);
         sent.map_err(|e| refuse(3, format!("writing the owner marker failed: {e:#}")))?;
         match self.owner(product, scratch)? {
-            Some(back) if back.installation == installation => {
-                Ok(format!("target was new: it now belongs to this office ({installation})"))
-            }
-            _ => Err(refuse(2, format!("{} did not keep this office's owner marker; not backing up", self.words()))),
+            Some(back) if back.installation == installation => Ok(format!(
+                "target was new: it now belongs to this office ({installation})"
+            )),
+            _ => Err(refuse(
+                2,
+                format!(
+                    "{} did not keep this office's owner marker; not backing up",
+                    self.words()
+                ),
+            )),
         } // WHAT: read it back. WHY: two offices starting the same night: only the one whose marker stuck goes on.
     }
 }
@@ -1664,7 +1716,8 @@ pub struct Report {
     pub last_failed_why: Option<String>, // WHAT: why it failed. WHY: what to look at first.
 }
 
-fn past_time(s: Option<&str>) -> Option<time::OffsetDateTime> { // WHAT: the time as text, if there is one. WHY: borrowed as it is read
+fn past_time(s: Option<&str>) -> Option<time::OffsetDateTime> {
+    // WHAT: the time as text, if there is one. WHY: borrowed as it is read
     let t = time::OffsetDateTime::parse(
         s?, // WHAT: the text, or no time. WHY: as before
         &time::format_description::well_known::Rfc3339,
@@ -1763,8 +1816,8 @@ impl Job<'_> {
         ); // WHAT: stamped. WHY: read the next morning.
         println!("{line}"); // WHAT: to the console. WHY: a person running it sees it.
         let path = self.own().join("offsite.log"); // WHAT: the log file. WHY: beside the job.
-        if std::fs::metadata(&path)
-            .is_ok_and(|m| m.len() > 4 * 1024 * 1024) // WHAT: whether the log is past 4 MB. WHY: false when it can't be read
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 4 * 1024 * 1024)
+        // WHAT: whether the log is past 4 MB. WHY: false when it can't be read
         {
             let _ = std::fs::rename(&path, self.own().join("offsite.log.1"));
         } // WHAT: one old log kept past 4 MB. WHY: a log must never fill the disk.
@@ -1812,7 +1865,8 @@ impl Job<'_> {
             return refuse(4, "the work folder and the data folder must be apart: a backup inside what it backs up grows forever");
         } // WHAT: refuse overlap. WHY: the spool would be backed up into itself.
         if let Err(e) =
-            create_private_dir(&own).and_then(|()| create_private_dir(&own.join("spool"))) // WHAT: the folder, then its spool. WHY: the spool only when its folder is made
+            create_private_dir(&own).and_then(|()| create_private_dir(&own.join("spool")))
+        // WHAT: the folder, then its spool. WHY: the spool only when its folder is made
         {
             return refuse(2, format!("could not make {}: {e}", own.display()));
         } // WHAT: make it, owner-only. WHY: the first run; the stage inside holds the database unencrypted.
@@ -1846,7 +1900,10 @@ impl Job<'_> {
     #[allow(clippy::too_many_lines)] // WHAT: the night's numbered steps, in one function. WHY: each step leans on what the one before checked and holds; the backup is security code, and splitting it is a change of its own to review apart
     fn backup_locked(&self, stage: &Path) -> std::result::Result<i32, Exit> {
         #[cfg(test)]
-        assert!(!FAULT.with(std::cell::Cell::get), "a fault planted by a test"); // WHAT: the tests' fault, when one is planted. WHY: proves a fault becomes a failed run.
+        assert!(
+            !FAULT.with(std::cell::Cell::get),
+            "a fault planted by a test"
+        ); // WHAT: the tests' fault, when one is planted. WHY: proves a fault becomes a failed run.
         let own = self.own(); // WHAT: the job's folder. WHY: spool and salt.
         let recipients = self.work.join("age-recipients.txt"); // WHAT: the public key file. WHY: Creede puts it there.
         let keys = check_recipients(&std::fs::read_to_string(&recipients).unwrap_or_default())
@@ -1896,9 +1953,7 @@ impl Job<'_> {
                 .join(", ")
         )); // WHAT: the counts. WHY: the log shows what was backed up.
         let installation = installation_of(&copy).map_err(|e| refuse(2, format!("{e:#}")))?; // WHAT: whose data this is. WHY: the target is checked against it next.
-        let claimed = self
-            .target
-            .claim(self.product.id, &installation, &own)?; // WHAT: the target is this office's, or is made so. WHY: before anything is sent or pruned (audit M2).
+        let claimed = self.target.claim(self.product.id, &installation, &own)?; // WHAT: the target is this office's, or is made so. WHY: before anything is sent or pruned (audit M2).
         self.log(&claimed); // WHAT: say whose it is. WHY: the log shows the check ran.
 
         // 2. the drawing files: the ones on disk, each sent once
@@ -1928,7 +1983,8 @@ impl Job<'_> {
         let (mut sent, mut sent_bytes, mut batch_bytes) = (0usize, 0u64, 0u64); // WHAT: tallies. WHY: the log and the batch size.
         let mut damaged = Vec::new(); // WHAT: files whose bytes don't match their name. WHY: never sent, and reported.
         let mut warned = 0usize; // WHAT: warnings that leave tonight's backup good but not clean. WHY: exit 5, for someone to look at.
-        let send_batch = |sizes: &mut BTreeMap<String, u64>| -> std::result::Result<(), Exit> { // WHAT: named apart from `sent`, the count. WHY: the two read alike
+        let send_batch = |sizes: &mut BTreeMap<String, u64>| -> std::result::Result<(), Exit> {
+            // WHAT: named apart from `sent`, the count. WHY: the two read alike
             // WHAT: send one batch and note each file's encrypted size. WHY: the sizes the read-back expects.
             let mut batch = BTreeMap::new(); // WHAT: this batch's sizes. WHY: kept before sending, so a batch cut short is checked, not unknown.
             for e in std::fs::read_dir(&outgoing)
@@ -1971,7 +2027,8 @@ impl Job<'_> {
                 continue;
             } // WHAT: check before sending. WHY: never send damaged bytes as good ones.
             #[cfg(test)]
-            if CHANGE_WHILE_SENT.with(std::cell::Cell::get) { // WHAT: whether a test changes a file while it is sent. WHY: read from its cell
+            if CHANGE_WHILE_SENT.with(std::cell::Cell::get) {
+                // WHAT: whether a test changes a file while it is sent. WHY: read from its cell
                 std::fs::write(path, b"changed while it was being sent")
                     .map_err(|e| refuse(2, e))?;
             } // WHAT: the tests' change between the check and the send. WHY: the fingerprint taken while sending must catch it.
@@ -2073,10 +2130,18 @@ impl Job<'_> {
         let cell_backup = self.citadel.as_deref().and_then(newest_citadel_backup); // WHAT: the cell's newest own backup, if there is a cell. WHY: covered off-site too
         let mut manifest = manifest; // WHAT: filled in below. WHY: only when the cell has a backup
         if let Some((path, name, bytes)) = &cell_backup {
-            manifest.citadel = Some(CitadelCopy { name: name.clone(), sha256: sha256_file(path).map_err(|e| refuse(2, e))?, bytes: *bytes }); // WHAT: named and fingerprinted. WHY: the drill checks it
-            self.log(&format!("the Citadel cell's backup {name} ({:.1} MB) goes with tonight's catalog", megabytes(*bytes))); // WHAT: said. WHY: the log reads like a story
+            manifest.citadel = Some(CitadelCopy {
+                name: name.clone(),
+                sha256: sha256_file(path).map_err(|e| refuse(2, e))?,
+                bytes: *bytes,
+            }); // WHAT: named and fingerprinted. WHY: the drill checks it
+            self.log(&format!(
+                "the Citadel cell's backup {name} ({:.1} MB) goes with tonight's catalog",
+                megabytes(*bytes)
+            )); // WHAT: said. WHY: the log reads like a story
         } else if self.citadel.is_some() {
-            self.log("the Citadel cell has no backup of its own yet, so none goes with tonight's catalog"); // WHAT: said. WHY: never silent about a gap
+            self.log("the Citadel cell has no backup of its own yet, so none goes with tonight's catalog");
+            // WHAT: said. WHY: never silent about a gap
         }
         let mj = serde_json::to_vec_pretty(&manifest).map_err(|e| refuse(2, e))?; // WHAT: as JSON. WHY: packed first.
         let spool = own.join("spool");
@@ -2094,7 +2159,11 @@ impl Job<'_> {
                     &mut std::fs::File::open(&copy)?,
                 )?;
                 if let (Some((path, _, _)), Some(cell)) = (&cell_backup, &manifest.citadel) {
-                    t.file(CITADEL_IN_CATALOG, cell.bytes, &mut std::fs::File::open(path)?)?; // WHAT: the cell's backup, encrypted with the rest. WHY: off this machine with the database
+                    t.file(
+                        CITADEL_IN_CATALOG,
+                        cell.bytes,
+                        &mut std::fs::File::open(path)?,
+                    )?; // WHAT: the cell's backup, encrypted with the rest. WHY: off this machine with the database
                 }
                 t.end()?;
             }
@@ -2144,7 +2213,8 @@ impl Job<'_> {
         )); // WHAT: note it. WHY: the important line.
 
         // 5. mark it: only now does Fleet hear of it, and only for the target the server is set to
-        if self.mark { // WHAT: this server's own target. WHY: only then does Fleet hear of it
+        if self.mark {
+            // WHAT: this server's own target. WHY: only then does Fleet hear of it
             let marker = Marker {
                 last_good: Some(manifest.created_at.clone()),
                 r#where: Some(self.target.words()),
@@ -2157,9 +2227,11 @@ impl Job<'_> {
             )
             .map_err(|e| refuse(3, format!("sent, but could not write the marker: {e:#}")))?;
             // WHAT: write it whole. WHY: Fleet never reads half a file.
-        } else { // WHAT: another target. WHY: not marked
+        } else {
+            // WHAT: another target. WHY: not marked
             // WHAT: a hand run elsewhere. WHY: a USB disk tried once must not stand for the nightly off-site copy.
-            self.log(&format!("sent to {}, which isn't this server's own off-site target: not marked, backupDays unchanged", self.target.words())); // WHAT: said in the log. WHY: Fleet hears nothing of it
+            self.log(&format!("sent to {}, which isn't this server's own off-site target: not marked, backupDays unchanged", self.target.words()));
+            // WHAT: said in the log. WHY: Fleet hears nothing of it
         } // WHAT: the end of the marking. WHY: skipped for another target.
 
         // 6. weekly / monthly copies and the keep rule
@@ -2187,7 +2259,8 @@ impl Job<'_> {
                 match self
                     .target
                     .copy(&format!("daily/{name}"), &format!("{g}/{name}"))
-                    .and_then(|()| { // WHAT: then its sidecar. WHY: only when the catalog copied
+                    .and_then(|()| {
+                        // WHAT: then its sidecar. WHY: only when the catalog copied
                         self.target
                             .copy(&format!("daily/{name}.json"), &format!("{g}/{name}.json"))
                     }) {
@@ -2466,13 +2539,17 @@ fn new_private_dir(path: &Path) -> Result<()> {
         winacl::create_dir(path, &me, &[&me, winacl::SYSTEM])?;
     } // WHAT: born with only this account and the system, nothing inherited. WHY: no moment when another account could plant a junction in it.
     #[cfg(all(test, unix))]
-    if LOOSEN_SCRATCH.with(std::cell::Cell::get) { // WHAT: whether a test loosens the scratch folder. WHY: read from its cell
+    if LOOSEN_SCRATCH.with(std::cell::Cell::get) {
+        // WHAT: whether a test loosens the scratch folder. WHY: read from its cell
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
     } // WHAT: the tests' folder opened up after it is made. WHY: proves the check below catches it.
     #[cfg(all(test, windows))]
     if LOOSEN_SCRATCH.with(|l| l.get()) {
-        let ok = std::process::Command::new("icacls").arg(path).args(["/grant", "*S-1-5-32-545:(OI)(CI)M"]).output()?; // WHAT: let every account (BUILTIN\Users) change it, with Windows' own tool. WHY: the same proof on Windows.
+        let ok = std::process::Command::new("icacls")
+            .arg(path)
+            .args(["/grant", "*S-1-5-32-545:(OI)(CI)M"])
+            .output()?; // WHAT: let every account (BUILTIN\Users) change it, with Windows' own tool. WHY: the same proof on Windows.
         anyhow::ensure!(ok.status.success(), "icacls: {ok:?}"); // WHAT: the loosening itself worked. WHY: else the test would prove nothing.
     } // WHAT: the tests' folder opened up after it is made (Windows). WHY: proves the check below catches it there too.
     check_private_dir(path) // WHAT: look at what was made. WHY: trust it only once checked.
@@ -2577,10 +2654,16 @@ fn valid_manifest(product: &Product, man: &Manifest) -> Result<()> {
             "a missing file's fingerprint is not 64 hex digits: {d:.16}" // WHAT: the refusal, naming the start of it. WHY: a bad digest must never become a path
         );
     } // WHAT: the same. WHY: compared with the database.
-    if man.installation.as_deref().is_some_and(|i| !is_installation(i)) {
+    if man
+        .installation
+        .as_deref()
+        .is_some_and(|i| !is_installation(i))
+    {
         bail!("its office's installation id isn't one the server makes");
     } // WHAT: plain characters. WHY: printed in the drill's summary.
-    if man.citadel.as_ref().is_some_and(|c| !is_digest(&c.sha256) || c.name.len() > 200 || c.name.contains(['/', '\\'])) {
+    if man.citadel.as_ref().is_some_and(|c| {
+        !is_digest(&c.sha256) || c.name.len() > 200 || c.name.contains(['/', '\\'])
+    }) {
         bail!("its Citadel backup's name or fingerprint isn't one this program writes");
     } // WHAT: a plain name and a real fingerprint. WHY: printed and compared
     Ok(())
@@ -2735,9 +2818,11 @@ impl Drill<'_> {
         let j = &self.job;
         let dl = self.scratch.join("download");
         std::fs::create_dir_all(&dl).map_err(|e| refuse(4, e))?; // WHAT: the download folder. WHY: inside the scratch.
-        let name = if let Some(o) = &self.object { // WHAT: the catalog asked for. WHY: drilled as named
+        let name = if let Some(o) = &self.object {
+            // WHAT: the catalog asked for. WHY: drilled as named
             o.clone() // WHAT: the name asked for. WHY: drilled as named
-        } else { // WHAT: none named. WHY: the newest anywhere is drilled
+        } else {
+            // WHAT: none named. WHY: the newest anywhere is drilled
             let mut all = Vec::new();
             for f in ["daily", "weekly", "monthly"] {
                 for (n, _) in j
@@ -2854,9 +2939,7 @@ impl Drill<'_> {
                 "the manifest is for another product, format or catalog",
             ));
         } // WHAT: the right one. WHY: never check against the wrong manifest.
-        let owner = j
-            .target
-            .owner(j.product.id, &dl)?; // WHAT: whose target this is. WHY: compared with whose catalog it is.
+        let owner = j.target.owner(j.product.id, &dl)?; // WHAT: whose target this is. WHY: compared with whose catalog it is.
         if let (Some(o), Some(i)) = (&owner, &man.installation) {
             if o.installation != *i {
                 return Err(refuse(2, format!("{name} was made by office {i}, but this target belongs to office {}; it was put here by someone else, and is not restored", o.installation)));
@@ -2865,17 +2948,27 @@ impl Drill<'_> {
         let office = match (&man.installation, &man.company) {
             (Some(i), Some(c)) if !c.is_empty() => format!("{c}, office {i}"),
             (Some(i), _) => format!("office {i}"),
-            (None, _) => "an office not named (made before catalogs named their office)".to_string(),
+            (None, _) => {
+                "an office not named (made before catalogs named their office)".to_string()
+            }
         }; // WHAT: whose backup this is, in words. WHY: the summary says what was restored and whose it was.
         match (&man.citadel, cell_copy) {
             (Some(cell), true) => {
                 let got = restored.join(CITADEL_IN_CATALOG); // WHAT: the cell's backup, restored. WHY: checked
                 if sha256_file(&got).map_err(|e| refuse(2, e))? != cell.sha256 {
-                    return Err(refuse(2, "the restored Citadel backup's fingerprint differs from the manifest"));
+                    return Err(refuse(
+                        2,
+                        "the restored Citadel backup's fingerprint differs from the manifest",
+                    ));
                 } // WHAT: compared. WHY: the bytes are the ones backed up
             }
             (None, false) => {} // WHAT: no cell in this office, or a catalog from before. WHY: nothing to check
-            _ => return Err(refuse(2, "the catalog and its manifest disagree about the Citadel backup")), // WHAT: refused. WHY: one without the other is not what this program writes
+            _ => {
+                return Err(refuse(
+                    2,
+                    "the catalog and its manifest disagree about the Citadel backup",
+                ))
+            } // WHAT: refused. WHY: one without the other is not what this program writes
         }
         let db = restored.join(j.product.database); // WHAT: the restored database. WHY: checked next.
         if sha256_file(&db).map_err(|e| refuse(2, e))? != man.database_sha256 {
@@ -2975,7 +3068,8 @@ impl Drill<'_> {
         if let Some(l) = link_inside(&self.scratch) {
             return Err(refuse(2, format!("{} is a link or reparse point inside the scratch folder; refusing to open the restore", l.display())));
         } // WHAT: no links anywhere in the restore. WHY: nothing it opens may point elsewhere.
-        let opened = if let Some((id, d)) = &record { // WHAT: the newest set, if the backup has one. WHY: its drawing is read below
+        let opened = if let Some((id, d)) = &record {
+            // WHAT: the newest set, if the backup has one. WHY: its drawing is read below
             // WHAT: open one real record through the server's own store. WHY: the app reads it, not just this check.
             let store = crate::Store::open(&db, &files).map_err(|e| {
                 refuse(
@@ -2998,7 +3092,8 @@ impl Drill<'_> {
                     "a file"
                 }
             )
-        } else { // WHAT: the newest set, its drawing read, above; an empty server here. WHY: proof the restore is usable, or still that it opens
+        } else {
+            // WHAT: the newest set, its drawing read, above; an empty server here. WHY: proof the restore is usable, or still that it opens
             crate::Store::open(&db, &files).map_err(|e| {
                 refuse(
                     2,
@@ -3424,11 +3519,33 @@ mod cad_part {
         db.execute_batch(crate::archetype::SCHEMA).unwrap(); // WHAT: Archetype's. WHY: the same database
         db.execute("INSERT INTO cad_drawings (id, folder, name, created_by, created_at) VALUES (1, '', 'P.excad', 'sam', 1)", []).unwrap();
         db.execute("INSERT INTO cad_versions (drawing, version, sha256, size, saved_by, saved_at) VALUES (1, 1, ?1, 2, 'sam', 1)", [&"c".repeat(64)]).unwrap();
-        assert!(super::view_references(&db).unwrap().contains(&"c".repeat(64)), "a CAD drawing's file is one the backup must carry");
-        assert!(super::VIEW.counts.contains(&"cad_drawings") && super::VIEW.counts.contains(&"cad_versions"), "and the drill counts them");
-        db.execute("INSERT INTO arch_files (digest, bytes, sent) VALUES (?1, 3, 'now')", [&"d".repeat(64)]).unwrap(); // WHAT: a file sent for an Archetype job. WHY: it rides in the backup too
-        assert!(super::view_references(&db).unwrap().contains(&"d".repeat(64)), "an Archetype job's file is carried");
-        assert!(super::VIEW.counts.contains(&"arch_jobs") && super::VIEW.counts.contains(&"arch_checkins"), "and the drill counts Archetype's jobs");
+        assert!(
+            super::view_references(&db)
+                .unwrap()
+                .contains(&"c".repeat(64)),
+            "a CAD drawing's file is one the backup must carry"
+        );
+        assert!(
+            super::VIEW.counts.contains(&"cad_drawings")
+                && super::VIEW.counts.contains(&"cad_versions"),
+            "and the drill counts them"
+        );
+        db.execute(
+            "INSERT INTO arch_files (digest, bytes, sent) VALUES (?1, 3, 'now')",
+            [&"d".repeat(64)],
+        )
+        .unwrap(); // WHAT: a file sent for an Archetype job. WHY: it rides in the backup too
+        assert!(
+            super::view_references(&db)
+                .unwrap()
+                .contains(&"d".repeat(64)),
+            "an Archetype job's file is carried"
+        );
+        assert!(
+            super::VIEW.counts.contains(&"arch_jobs")
+                && super::VIEW.counts.contains(&"arch_checkins"),
+            "and the drill counts Archetype's jobs"
+        );
     }
 }
 
@@ -3438,6 +3555,8 @@ pub fn citadel_backups() -> Option<PathBuf> {
     if !cfg!(windows) {
         return None; // WHAT: no cell. WHY: the cell is a Windows program
     }
-    let program_data = std::env::var_os("ProgramData").map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from); // WHAT: ProgramData. WHY: the cell's data is there
-    Some(crate::cell::data_folder(&program_data).join("Backups")).filter(|f| f.is_dir()) // WHAT: `Excalibur Office\citadel\Backups`. WHY: Citadel's own daily backups (FolderStorage.BackupsFolderName)
+    let program_data = std::env::var_os("ProgramData")
+        .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from); // WHAT: ProgramData. WHY: the cell's data is there
+    Some(crate::cell::data_folder(&program_data).join("Backups")).filter(|f| f.is_dir())
+    // WHAT: `Excalibur Office\citadel\Backups`. WHY: Citadel's own daily backups (FolderStorage.BackupsFolderName)
 }

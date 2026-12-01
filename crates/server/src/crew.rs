@@ -41,7 +41,7 @@ pub struct CrewMember {
 #[serde(deny_unknown_fields)] // WHAT: a field not named here refused. WHY: a mistyped "on" is never read as its default
 pub struct CrewChange {
     pub email: String, // WHAT: whose sign-in. WHY: the program knows people by it
-    pub on: bool,      // WHAT: true puts them on, false takes them off. WHY: one route for both, as /people has
+    pub on: bool, // WHAT: true puts them on, false takes them off. WHY: one route for both, as /people has
 }
 
 /// What one change did.
@@ -94,7 +94,11 @@ fn crew_of(server: &Shared, project: &str) -> Answer<Vec<CrewMember>> {
 /// # Errors
 ///
 /// Refused with the problem the request earned: not signed in, not the program's key, not found, or a server error when the database can't be read.
-pub async fn who(State(server): State<Shared>, headers: HeaderMap, Path(project): Path<String>) -> Answer<Json<Vec<CrewMember>>> {
+pub async fn who(
+    State(server): State<Shared>,
+    headers: HeaderMap,
+    Path(project): Path<String>,
+) -> Answer<Json<Vec<CrewMember>>> {
     let who = caller(&server, &headers)?; // WHAT: who is asking. WHY: only the program
     the_program(&server, &who, &project)?; // WHAT: the program, on its own project. WHY: as above
     crew_of(&server, &project).map(Json) // WHAT: who is on it. WHY: the program puts on and takes off from this
@@ -122,14 +126,21 @@ pub async fn change(
         .store
         .with(|db| {
             Ok(db
-                .query_row("SELECT id FROM people WHERE lower(email) = ?1", params![email], |r| r.get::<_, String>(0))
+                .query_row(
+                    "SELECT id FROM people WHERE lower(email) = ?1",
+                    params![email],
+                    |r| r.get::<_, String>(0),
+                )
                 .optional()?)
         }) // WHAT: the person with that sign-in. WHY: project_people keeps View's own ids
         .map_err(|e| Denied::broke("find that person", e))?
         .ok_or_else(|| {
             Denied::new(
                 StatusCode::NOT_FOUND,
-                Problem::new("no_such_person", format!("Nobody on this server signs in as {email}.")),
+                Problem::new(
+                    "no_such_person",
+                    format!("Nobody on this server signs in as {email}."),
+                ),
             )
         })?; // WHAT: 404 with its own word. WHY: the program says it on the job's page and goes on with the rest
     let outcome = server
@@ -163,17 +174,24 @@ pub async fn change(
                     "last_person",
                     "That is the last person on this project. The program can't take the last one off: a job always has someone named.",
                 ),
-            )) // WHAT: 409. WHY: a program narrows who sees a job; it never leaves one with nobody named
+            )); // WHAT: 409. WHY: a program narrows who sees a job; it never leaves one with nobody named
         }
         Changed::Done => {} // WHAT: changed. WHY: written on the audit log below
     }
     let key = who.key.as_ref().map(|k| k.name.clone()).unwrap_or_default(); // WHAT: the key's name. WHY: the audit line names which program did it
     record(
         &server,
-        &crate::audit::Entry::new(if body.on { "project_person_added" } else { "project_person_removed" }, &who.email)
-            .by(&who.id)
-            .about(project.clone())
-            .saying(format!("{email}, by the program's key \"{key}\"")),
+        &crate::audit::Entry::new(
+            if body.on {
+                "project_person_added"
+            } else {
+                "project_person_removed"
+            },
+            &who.email,
+        )
+        .by(&who.id)
+        .about(project.clone())
+        .saying(format!("{email}, by the program's key \"{key}\"")),
     ); // WHAT: every change on the audit log, as /people writes it. WHY: somebody will one day ask when a job stopped showing for them
     crew_of(&server, &project).map(Json) // WHAT: who is on it now. WHY: the program keeps what it was told
 }

@@ -593,14 +593,54 @@ const TABLE: &[Route] = &[
         door: Door::Signed,
         sync: false,
     }, // WHAT: the Office Server's parts. WHY: anybody signed in, like the licence's standing
-    Route { method: "GET", path: "/office/identity", door: Door::Public, sync: false }, // WHAT: the office certificate. WHY: read before anything is trusted
-    Route { method: "POST", path: "/devices/request", door: Door::Public, sync: false }, // WHAT: asking to be let in. WHY: held by its own checks (local, rate-limited, proven)
-    Route { method: "GET", path: "/devices/me", door: Door::Device, sync: false }, // WHAT: how a device stands. WHY: its own signature only
-    Route { method: "GET", path: "/devices", door: Door::Device, sync: false }, // WHAT: the list. WHY: an admin device's signature only
-    Route { method: "POST", path: "/devices/{id}/approve", door: Door::Device, sync: false }, // WHAT: approve. WHY: likewise
-    Route { method: "POST", path: "/devices/{id}/refuse", door: Door::Device, sync: false }, // WHAT: refuse. WHY: likewise
-    Route { method: "POST", path: "/devices/{id}/remove", door: Door::Device, sync: false }, // WHAT: remove. WHY: likewise
-    Route { method: "POST", path: "/devices/{id}/admin", door: Door::Device, sync: false }, // WHAT: admin on or off. WHY: likewise
+    Route {
+        method: "GET",
+        path: "/office/identity",
+        door: Door::Public,
+        sync: false,
+    }, // WHAT: the office certificate. WHY: read before anything is trusted
+    Route {
+        method: "POST",
+        path: "/devices/request",
+        door: Door::Public,
+        sync: false,
+    }, // WHAT: asking to be let in. WHY: held by its own checks (local, rate-limited, proven)
+    Route {
+        method: "GET",
+        path: "/devices/me",
+        door: Door::Device,
+        sync: false,
+    }, // WHAT: how a device stands. WHY: its own signature only
+    Route {
+        method: "GET",
+        path: "/devices",
+        door: Door::Device,
+        sync: false,
+    }, // WHAT: the list. WHY: an admin device's signature only
+    Route {
+        method: "POST",
+        path: "/devices/{id}/approve",
+        door: Door::Device,
+        sync: false,
+    }, // WHAT: approve. WHY: likewise
+    Route {
+        method: "POST",
+        path: "/devices/{id}/refuse",
+        door: Door::Device,
+        sync: false,
+    }, // WHAT: refuse. WHY: likewise
+    Route {
+        method: "POST",
+        path: "/devices/{id}/remove",
+        door: Door::Device,
+        sync: false,
+    }, // WHAT: remove. WHY: likewise
+    Route {
+        method: "POST",
+        path: "/devices/{id}/admin",
+        door: Door::Device,
+        sync: false,
+    }, // WHAT: admin on or off. WHY: likewise
     Route {
         method: "GET",
         path: "/audit",
@@ -882,9 +922,14 @@ fn an_office() -> Office {
         })
         .expect("three people"); // WHAT: all in. WHY: every knock is one of them.
     let server = Arc::new(Server::new(store, config.clone())); // WHAT: the server's state. WHY: kept, to write sessions and keys into.
-    hyperview_server::license::install(&server, &a_license_with_cad()).expect("the licence with CAD"); // WHAT: CAD switched on. WHY: its doors are probed like every other
-    let mut cad = hyperview_server::cad::Store::open(&config.database(), &config.blobs()).expect("CAD's drawings"); // WHAT: CAD's store. WHY: a real drawing to knock on
-    assert_eq!(cad.create("Probe", "Plate.excad", b"v1", "sam@example.com"), Ok(1)); // WHAT: drawing 1. WHY: the id the CAD routes are asked with
+    hyperview_server::license::install(&server, &a_license_with_cad())
+        .expect("the licence with CAD"); // WHAT: CAD switched on. WHY: its doors are probed like every other
+    let mut cad = hyperview_server::cad::Store::open(&config.database(), &config.blobs())
+        .expect("CAD's drawings"); // WHAT: CAD's store. WHY: a real drawing to knock on
+    assert_eq!(
+        cad.create("Probe", "Plate.excad", b"v1", "sam@example.com"),
+        Ok(1)
+    ); // WHAT: drawing 1. WHY: the id the CAD routes are asked with
     server.store.with(|db| { db.execute("INSERT INTO arch_jobs (id, name, created, created_by) VALUES ('job_probe', 'Probe job', '2026-11-10T00:00:00Z', 'Sam')", [])?; Ok(()) }).expect("an Archetype job"); // WHAT: a real job. WHY: the id the Archetype routes are asked with
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -939,7 +984,13 @@ fn key(office: &Office, person: &str, purpose: &str, expires: Option<&str>) -> (
 }
 
 /// A key called `name` when given (else its id). Fabwire's key is called for it, which only that key's door looks at.
-fn key_named(office: &Office, person: &str, purpose: &str, expires: Option<&str>, name: Option<&str>) -> (String, String) {
+fn key_named(
+    office: &Office,
+    person: &str,
+    purpose: &str,
+    expires: Option<&str>,
+    name: Option<&str>,
+) -> (String, String) {
     let (key, digest) = auth::fresh_key(); // WHAT: a key and its digest. WHY: as making one through the API does.
     let id = format!("key_probe_{}", rand::random::<u32>()); // WHAT: its id. WHY: a revoke needs one.
     office
@@ -1195,8 +1246,12 @@ fn ask(office: &Office, things: &Things, route: &Route, n: usize) -> (String, Bo
             Body::Json(json!({"token": "short", "hostname": "drawings.example.com"}))
         }
         ("POST", "/projects") => Body::Json(json!({"number": unique, "name": "Probe"})),
-        ("POST", "/projects/{id}/people" | "/groups/{id}/people") => Body::Json(json!({"person": VIEWER, "on": false})), // WHAT: the viewer taken off. WHY: both routes take a person and on or off
-        ("POST", "/projects/{id}/crew") => Body::Json(json!({"email": "val@example.com", "on": true})), // WHAT: the viewer put on. WHY: a valid change, so the door is what answers
+        ("POST", "/projects/{id}/people" | "/groups/{id}/people") => {
+            Body::Json(json!({"person": VIEWER, "on": false}))
+        } // WHAT: the viewer taken off. WHY: both routes take a person and on or off
+        ("POST", "/projects/{id}/crew") => {
+            Body::Json(json!({"email": "val@example.com", "on": true}))
+        } // WHAT: the viewer put on. WHY: a valid change, so the door is what answers
         ("POST", "/projects/{id}/archive") => Body::Json(json!({"archived": false})),
         ("POST", "/projects/{id}/place") => Body::Json(json!({"place": ""})),
         ("POST", "/sets") => form(
@@ -1230,15 +1285,24 @@ fn ask(office: &Office, things: &Things, route: &Route, n: usize) -> (String, Bo
         ("POST", "/signoffs/{id}/sign") => {
             Body::Json(json!({"name": "Knock", "strokes": [[[1.0, 1.0], [9.0, 9.0]]]}))
         }
-        ("POST", "/files/{id}/folder" | "/sets/{id}/folder") => { // WHAT: a folder to move to. WHY: both routes take one
+        ("POST", "/files/{id}/folder" | "/sets/{id}/folder") => {
+            // WHAT: a folder to move to. WHY: both routes take one
             Body::Json(json!({"folder": null}))
         }
-        ("POST", "/cad/drawings") | ("PUT", "/cad/drawings/{id}/file") => Body::Raw("application/octet-stream".into(), b"a drawing".to_vec()), // WHAT: a drawing's bytes. WHY: what CAD sends
-        ("POST", "/archetype/jobs") => Body::Json(json!({"name": format!("Probe {unique}"), "machine": "PROBE"})), // WHAT: a new job, named once. WHY: two knocks never clash
+        ("POST", "/cad/drawings") | ("PUT", "/cad/drawings/{id}/file") => {
+            Body::Raw("application/octet-stream".into(), b"a drawing".to_vec())
+        } // WHAT: a drawing's bytes. WHY: what CAD sends
+        ("POST", "/archetype/jobs") => {
+            Body::Json(json!({"name": format!("Probe {unique}"), "machine": "PROBE"}))
+        } // WHAT: a new job, named once. WHY: two knocks never clash
         ("POST", "/archetype/jobs/{id}/checkout") => Body::Json(json!({"machine": "PROBE"})),
-        ("POST", "/archetype/jobs/{id}/checkin") => Body::Json(json!({"base_revision": 0, "files": [], "machine": "PROBE"})),
+        ("POST", "/archetype/jobs/{id}/checkin") => {
+            Body::Json(json!({"base_revision": 0, "files": [], "machine": "PROBE"}))
+        }
         ("POST", "/archetype/files/missing") => Body::Json(json!({"digests": []})),
-        ("PUT", "/archetype/files/{digest}") => Body::Raw("application/octet-stream".into(), b"x".to_vec()),
+        ("PUT", "/archetype/files/{digest}") => {
+            Body::Raw("application/octet-stream".into(), b"x".to_vec())
+        }
         ("POST" | "DELETE", _) => Body::Raw("application/json".into(), Vec::new()), // WHAT: nothing in the body. WHY: the routes that take none.
         _ => Body::None,
     };
@@ -1387,10 +1451,13 @@ fn fleet_doors_open_to_the_maintenance_key_and_to_nothing_any_person_or_program_
     assert_eq!(status, 200);
 }
 
-
 /// The rows in the audit log. WHAT: counted straight from the store. WHY: a refusal must not grow it without limit.
 fn audit_rows(office: &Office) -> i64 {
-    office.server.store.with(|db| Ok(db.query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))?)).unwrap()
+    office
+        .server
+        .store
+        .with(|db| Ok(db.query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))?))
+        .unwrap()
 }
 
 #[test]
@@ -1398,7 +1465,13 @@ fn a_sign_in_with_an_enormous_address_is_refused_and_writes_nothing() {
     // WHAT: audit, 2026-11-11, H1: a megabyte "email" a try filled the disk. WHY: proven closed.
     let office = an_office();
     let before = audit_rows(&office);
-    let (status, _) = send(&office, "POST", "/api/v1/auth/token", None, &Body::Json(json!({"email": "x".repeat(500_000), "password": "x"})));
+    let (status, _) = send(
+        &office,
+        "POST",
+        "/api/v1/auth/token",
+        None,
+        &Body::Json(json!({"email": "x".repeat(500_000), "password": "x"})),
+    );
     assert_eq!(status, 401); // WHAT: refused as any wrong sign-in. WHY: nothing told
     assert_eq!(audit_rows(&office), before); // WHAT: no line written. WHY: refused before anything is kept
 }
@@ -1408,9 +1481,20 @@ fn a_web_page_from_elsewhere_is_refused_before_any_door_and_programs_are_not() {
     // WHAT: audit, 2026-11-11, M3: DNS rebinding. WHY: proven closed.
     let office = an_office();
     let url = format!("{}/api/v1/auth/token", office.base);
-    let from_a_page = ureq::post(&url).set("Origin", "https://evil.example").send_json(json!({"email": "a@b.c", "password": "x"}));
-    assert!(matches!(from_a_page, Err(ureq::Error::Status(403, _))), "{from_a_page:?}"); // WHAT: a browser page from elsewhere. WHY: refused before the route
-    let (status, _) = send(&office, "POST", "/api/v1/auth/token", None, &Body::Json(json!({"email": "a@b.c", "password": "x"})));
+    let from_a_page = ureq::post(&url)
+        .set("Origin", "https://evil.example")
+        .send_json(json!({"email": "a@b.c", "password": "x"}));
+    assert!(
+        matches!(from_a_page, Err(ureq::Error::Status(403, _))),
+        "{from_a_page:?}"
+    ); // WHAT: a browser page from elsewhere. WHY: refused before the route
+    let (status, _) = send(
+        &office,
+        "POST",
+        "/api/v1/auth/token",
+        None,
+        &Body::Json(json!({"email": "a@b.c", "password": "x"})),
+    );
     assert_eq!(status, 401); // WHAT: a program sends no Origin. WHY: reaches the route as before
 }
 
@@ -1425,11 +1509,17 @@ fn wrong_maintenance_keys_are_limited_and_a_request_without_one_is_not_counted()
     }
     let mut refused_for_a_while = false;
     for _ in 0..8 {
-        match ureq::get(&url).set("x-av-update-key", "wrong-key-wrong-key-wrong-key-0000").call() {
+        match ureq::get(&url)
+            .set("x-av-update-key", "wrong-key-wrong-key-wrong-key-0000")
+            .call()
+        {
             Err(ureq::Error::Status(429, _)) => refused_for_a_while = true, // WHAT: told to wait. WHY: the limit
             Err(ureq::Error::Status(401, _)) => {}
             other => panic!("{other:?}"),
         }
     }
-    assert!(refused_for_a_while, "eight wrong keys from one place are limited");
+    assert!(
+        refused_for_a_while,
+        "eight wrong keys from one place are limited"
+    );
 }

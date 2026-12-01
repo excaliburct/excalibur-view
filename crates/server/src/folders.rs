@@ -161,7 +161,9 @@ impl Sight {
         if !self.sees(folder) || crate::tablet::out_of_use(folder) {
             return false; // WHAT: the folder rules, and never an out-of-use folder. WHY: the manifest only ever narrows these; a superseded sheet's folder is refused whatever any manifest says.
         }
-        self.only.as_ref().is_none_or(|only| !superseded && only.sets.contains(id)) // WHAT: no manifest, or a current set it names for them. WHY: the tablet is served released sheets only, enforced here, not just hidden.
+        self.only
+            .as_ref()
+            .is_none_or(|only| !superseded && only.sets.contains(id)) // WHAT: no manifest, or a current set it names for them. WHY: the tablet is served released sheets only, enforced here, not just hidden.
     }
 
     /// The same for a file that isn't a drawing.
@@ -173,7 +175,9 @@ impl Sight {
         if !self.sees(folder) || crate::tablet::out_of_use(folder) {
             return false; // WHAT: the folder rules first. WHY: as for sets.
         }
-        self.only.as_ref().is_none_or(|only| !replaced && only.files.contains(id)) // WHAT: no manifest, or a current file pinned for them. WHY: as for sets.
+        self.only
+            .as_ref()
+            .is_none_or(|only| !replaced && only.files.contains(id)) // WHAT: no manifest, or a current file pinned for them. WHY: as for sets.
     }
 
     /// Whether this person sees what is in `folder`.
@@ -281,9 +285,14 @@ pub fn current_sets_seen(db: &Connection, project: &str, sight: &Sight) -> rusql
     let mut statement =
         db.prepare("SELECT folder, id FROM sets WHERE project = ?1 AND superseded_by IS NULL")?; // WHAT: each current set's folder and id. WHY: counted by who sees it.
     let folders = statement
-        .query_map(params![project], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)))?
+        .query_map(params![project], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(folders.iter().filter(|(f, id)| sight.sees_set(f.as_deref(), id, false)).count()) // WHAT: only the ones they see, the manifest counted. WHY: a count is part of what a folder holds.
+    Ok(folders
+        .iter()
+        .filter(|(f, id)| sight.sees_set(f.as_deref(), id, false))
+        .count()) // WHAT: only the ones they see, the manifest counted. WHY: a count is part of what a folder holds.
 }
 
 /// Makes `path` and every folder above it where they aren't already written
@@ -309,9 +318,11 @@ pub(crate) fn make_folder(
                 |r| r.get(0),
             )
             .optional()?; // WHAT: the folder's row, and its rule. WHY: made only where missing.
-        if let Some(see) = there { // WHAT: the folder is there already. WHY: never changed by being named again
+        if let Some(see) = there {
+            // WHAT: the folder is there already. WHY: never changed by being named again
             ruled_above |= see.is_some(); // WHAT: its rule, if it has one, counts for the folders under it. WHY: as before
-        } else { // WHAT: not there yet. WHY: made below
+        } else {
+            // WHAT: not there yet. WHY: made below
             let office = by_program && !ruled_above; // WHAT: a program's new folder with no rule above it. WHY: safe by default for a mirror of the whole job.
             let see = office.then(|| stored(&See::Office)); // WHAT: the office's, or none to take the parent's. WHY: as just said.
             db.execute(
@@ -806,7 +817,8 @@ fn folders_made(
         ); // WHAT: each group the request made, written down. WHY: groups decide who sees folders, however they were made.
     }
     let total = what_changed.len(); // WHAT: how many rules changed. WHY: every line says it, so none can be missed.
-    for (n, part) in what_changed.chunks(20).enumerate() { // WHAT: the changed folders, twenty a line. WHY: below
+    for (n, part) in what_changed.chunks(20).enumerate() {
+        // WHAT: the changed folders, twenty a line. WHY: below
         record(
             server,
             &crate::audit::Entry::new(crate::audit::action::CHANGED_FOLDER, &who.email) // WHAT: the audit line, lent to the log. WHY: written there, not kept
@@ -870,7 +882,11 @@ fn may_reach_file(server: &Server, who: &Who, id: &str) -> Answer<ProjectFile> {
         .map_err(|e| Denied::broke("find that file", e))?
         .ok_or_else(|| Denied::missing("file"))?; // WHAT: the file, if there is one. WHY: not found otherwise.
     may_reach_project(server, who, &file.project).map_err(|_| Denied::missing("file"))?; // WHAT: the project's gate. WHY: refused in the file's words, so nothing says the file exists.
-    if !sight(server, &file.project, who)?.sees_file(file.folder.as_deref(), &file.id, file.replaced_by.is_some()) {
+    if !sight(server, &file.project, who)?.sees_file(
+        file.folder.as_deref(),
+        &file.id,
+        file.replaced_by.is_some(),
+    ) {
         return Err(Denied::missing("file")); // WHAT: the folder's gate and the tablet manifest's. WHY: a file in a folder they can't see, or not pinned for their tablet, is not there for them.
     }
     Ok(file)

@@ -73,13 +73,24 @@ fn world() -> World {
     let d1 = store.put_blob(&pdf).unwrap(); // WHAT: a drawing. WHY: a file to back up.
     let d2 = store.put_blob(b"a chest file").unwrap(); // WHAT: a second file. WHY: more than one.
     store.with(|db| { db.execute_batch(&format!("INSERT INTO projects(id,number,name,created) VALUES('p1','2630','Real Job Name','2026-11-01'); INSERT INTO sets(id,project,name,filename,digest,bytes,sheets,uploaded,uploaded_by) VALUES('s1','p1','Structural','s.pdf','{d1}',{},1,'2026-11-01T10:00:00Z','x'); INSERT INTO files(id,project,name,digest,bytes,uploaded,uploaded_by) VALUES('f1','p1','note.txt','{d2}',12,'2026-11-01','x');", pdf.len()))?; Ok(()) }).unwrap(); // WHAT: a project, a set and a file. WHY: real records pointing at real files.
-    store.set_setting(crate::api::settings::INSTALLATION, &crate::api::fresh_id("inst")).unwrap(); // WHAT: the office's own id, as the server makes it when it first starts. WHY: the backup names its office by it
-    store.set_setting(crate::api::settings::COMPANY, "Test Fab Co").unwrap(); // WHAT: the company it was set up with. WHY: rides only inside the encrypted catalog
+    store
+        .set_setting(
+            crate::api::settings::INSTALLATION,
+            &crate::api::fresh_id("inst"),
+        )
+        .unwrap(); // WHAT: the office's own id, as the server makes it when it first starts. WHY: the backup names its office by it
+    store
+        .set_setting(crate::api::settings::COMPANY, "Test Fab Co")
+        .unwrap(); // WHAT: the company it was set up with. WHY: rides only inside the encrypted catalog
     drop(store); // WHAT: close it. WHY: as a running server would leave it, open or not.
     create_private_dir(&work).unwrap();
     lock_work(&work); // WHAT: lock the work folder with the server's own code, as it does each time it starts. WHY: a new Windows folder inherits its parent's permissions (on a build machine, often write for every account); the server locks it before any night runs, so the tests take the same path.
     #[cfg(windows)]
-    assert_eq!(others_can_change(&work), None, "the server's lock leaves the work folder its own"); // WHAT: the lock worked. WHY: lock_work only logs a failure, and the backup's refusal would hide where it went wrong.
+    assert_eq!(
+        others_can_change(&work),
+        None,
+        "the server's lock leaves the work folder its own"
+    ); // WHAT: the lock worked. WHY: lock_work only logs a failure, and the backup's refusal would hide where it went wrong.
     let pubk = fake_pub();
     put(
         work.join("age-recipients.txt"),
@@ -189,9 +200,11 @@ fn the_keep_rule_is_7_4_12_counting_tonight_and_touches_nothing_else() {
         .collect(); // WHAT: the daily deletes. WHY: 10 with tonight's, keep 7.
     assert_eq!(deleted, vec![day(3), day(2), day(1)]); // WHAT: the three oldest. WHY: newest 7 kept.
     assert!(
-        !p.deletes
-            .iter()
-            .any(|(_, n)| n == "stranger.bin" || std::path::Path::new(n).extension().is_some_and(|x| x == "json") || *n == day(10)), // WHAT: none of the three. WHY: a stranger, a sidecar and tonight's are never deleted
+        !p.deletes.iter().any(|(_, n)| n == "stranger.bin"
+            || std::path::Path::new(n)
+                .extension()
+                .is_some_and(|x| x == "json")
+            || *n == day(10)), // WHAT: none of the three. WHY: a stranger, a sidecar and tonight's are never deleted
         "never a stranger, a sidecar or tonight's"
     ); // WHAT: nothing else. WHY: only our names are pruned.
     let later = |m: u32| format!("view-20261110-01{m:02}00.tar.gz.age"); // WHAT: names minutes after tonight's. WHY: a clock set back an hour, within the day the keep rule believes.
@@ -1418,18 +1431,27 @@ fn a_work_folder_others_could_change_is_refused() {
         }; // WHAT: let every account (BUILTIN\Users) change it, with Windows' own tool. WHY: what a folder View didn't lock, or someone opening it later, looks like.
         for (what, path, how) in [
             ("the work folder", w.work.clone(), "(OI)(CI)M"),
-            ("the public key file", w.work.join("age-recipients.txt"), "M"),
+            (
+                "the public key file",
+                w.work.join("age-recipients.txt"),
+                "M",
+            ),
         ] {
             open(&path, how);
             std::thread::sleep(WAIT); // WHAT: open one to other accounts. WHY: each is checked.
             let e = job(&w).backup();
             let d = drill(&w, &w.id, &format!("s-open-{}", what.len())).run();
             assert_eq!(e.code, 2, "{what}: {e:?}");
-            assert!(e.why.contains("can be changed by S-1-5-32-545"), "{what}: {}", e.why);
+            assert!(
+                e.why.contains("can be changed by S-1-5-32-545"),
+                "{what}: {}",
+                e.why
+            );
             assert_eq!(d.code, 2, "{what}: the drill too: {d:?}"); // WHAT: a backup and a drill both refuse. WHY: whoever can swap age or rclone.conf can read or redirect every backup.
             lock_work(&w.work); // WHAT: the server's lock again, as at its next start. WHY: it takes the extra entry off the whole tree.
             std::thread::sleep(WAIT);
-            assert_eq!(job(&w).backup().code, 0, "{what}: locked again, it runs"); // WHAT: back to good. WHY: the lock, not luck, is what made it pass.
+            assert_eq!(job(&w).backup().code, 0, "{what}: locked again, it runs");
+            // WHAT: back to good. WHY: the lock, not luck, is what made it pass.
         }
     }
     #[cfg(unix)]
@@ -1742,7 +1764,13 @@ fn installation(w: &World) -> String {
 
 /// Every file under a folder with its bytes. WHY: proves a refused run changed nothing.
 fn snapshot_of(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    files_in(dir).into_iter().map(|f| { let b = std::fs::read(&f).unwrap(); (f, b) }).collect() // WHAT: path to bytes. WHY: compared whole
+    files_in(dir)
+        .into_iter()
+        .map(|f| {
+            let b = std::fs::read(&f).unwrap();
+            (f, b)
+        })
+        .collect() // WHAT: path to bytes. WHY: compared whole
 }
 
 #[test]
@@ -1750,16 +1778,35 @@ fn the_first_night_claims_the_target_for_this_office_and_says_so_only_in_ids() {
     let w = world();
     let e = job(&w).backup();
     assert_eq!(e.code, 0, "{e:?}"); // WHAT: a first night. WHY: it adopts the empty target
-    let raw = std::fs::read(w.bucket.join("owner-view.json")).expect("the owner marker is at the top of the target"); // WHAT: the marker. WHY: the claim
+    let raw = std::fs::read(w.bucket.join("owner-view.json"))
+        .expect("the owner marker is at the top of the target"); // WHAT: the marker. WHY: the claim
     let o: Owner = serde_json::from_slice(&raw).unwrap();
-    assert_eq!((o.format.as_str(), o.product.as_str(), o.installation.clone()), (OWNER_FORMAT, "view", installation(&w)), "it names this office"); // WHAT: whose. WHY: the one thing compared
-    assert!(!contains(&raw, b"Test Fab Co") && !contains(&raw, b"Real Job Name"), "the unencrypted marker holds no names"); // WHAT: ids only. WHY: nothing readable travels unencrypted
+    assert_eq!(
+        (
+            o.format.as_str(),
+            o.product.as_str(),
+            o.installation.clone()
+        ),
+        (OWNER_FORMAT, "view", installation(&w)),
+        "it names this office"
+    ); // WHAT: whose. WHY: the one thing compared
+    assert!(
+        !contains(&raw, b"Test Fab Co") && !contains(&raw, b"Real Job Name"),
+        "the unencrypted marker holds no names"
+    ); // WHAT: ids only. WHY: nothing readable travels unencrypted
     std::thread::sleep(std::time::Duration::from_millis(1100)); // WHAT: the next second. WHY: names are to the second
     let e2 = job(&w).backup();
     assert_eq!(e2.code, 0, "{e2:?}"); // WHAT: the next night. WHY: its own target is accepted
-    assert_eq!(std::fs::read(w.bucket.join("owner-view.json")).unwrap(), raw, "the marker is never rewritten"); // WHAT: unchanged. WHY: the first office keeps it
+    assert_eq!(
+        std::fs::read(w.bucket.join("owner-view.json")).unwrap(),
+        raw,
+        "the marker is never rewritten"
+    ); // WHAT: unchanged. WHY: the first office keeps it
     let log = std::fs::read_to_string(w.work.join("view/offsite.log")).unwrap();
-    assert!(log.contains("target was new") && log.contains("target belongs to this office"), "the log says both"); // WHAT: the story. WHY: the morning read
+    assert!(
+        log.contains("target was new") && log.contains("target belongs to this office"),
+        "the log says both"
+    ); // WHAT: the story. WHY: the morning read
 }
 
 #[test]
@@ -1773,8 +1820,16 @@ fn a_second_office_pointed_at_the_same_target_is_refused_and_changes_nothing() {
     jb.target = Target::Folder(a.bucket.clone()); // WHAT: B pointed at A's folder. WHY: the case
     let e = jb.backup();
     assert_eq!(e.code, 2, "{e:?}"); // WHAT: refused before anything is marked. WHY: the guard
-    assert!(e.why.contains("belongs to another office") && e.why.contains(&installation(&a)), "says whose it is: {}", e.why); // WHAT: plain words. WHY: a person can fix it
-    assert_eq!(snapshot_of(&a.bucket), before, "nothing sent, copied or pruned in A's target"); // WHAT: untouched. WHY: B's keep rule would have pruned A's catalogs
+    assert!(
+        e.why.contains("belongs to another office") && e.why.contains(&installation(&a)),
+        "says whose it is: {}",
+        e.why
+    ); // WHAT: plain words. WHY: a person can fix it
+    assert_eq!(
+        snapshot_of(&a.bucket),
+        before,
+        "nothing sent, copied or pruned in A's target"
+    ); // WHAT: untouched. WHY: B's keep rule would have pruned A's catalogs
     assert_eq!(report(&b.data).last_good, None, "B is not marked backed up"); // WHAT: no false green. WHY: Fleet must see B has no backup
 }
 
@@ -1787,51 +1842,123 @@ fn a_target_that_cant_be_read_or_has_a_broken_marker_is_never_adopted() {
     assert_eq!(e.code, 2, "{e:?}");
     assert!(e.why.contains("owner-view.json"), "{}", e.why);
     assert!(!w.bucket.join("daily").exists(), "nothing sent"); // WHAT: refused first. WHY: the guard runs before the upload
-    std::fs::write(w.bucket.join("owner-view.json"), vec![b' '; usize::try_from(OWNER_CAP + 1).unwrap()]).unwrap(); // WHAT: a giant one. WHY: refused unfetched
+    std::fs::write(
+        w.bucket.join("owner-view.json"),
+        vec![b' '; usize::try_from(OWNER_CAP + 1).unwrap()],
+    )
+    .unwrap(); // WHAT: a giant one. WHY: refused unfetched
     let e = job(&w).backup();
     assert_eq!(e.code, 2, "{e:?}");
     assert!(e.why.contains("over the"), "{}", e.why);
-    let planted = Owner { format: OWNER_FORMAT.into(), product: "view".into(), installation: "inst_$(rm -rf)".into(), since: "x".into() };
-    std::fs::write(w.bucket.join("owner-view.json"), serde_json::to_vec(&planted).unwrap()).unwrap(); // WHAT: an id the server never makes. WHY: refused, not compared
+    let planted = Owner {
+        format: OWNER_FORMAT.into(),
+        product: "view".into(),
+        installation: "inst_$(rm -rf)".into(),
+        since: "x".into(),
+    };
+    std::fs::write(
+        w.bucket.join("owner-view.json"),
+        serde_json::to_vec(&planted).unwrap(),
+    )
+    .unwrap(); // WHAT: an id the server never makes. WHY: refused, not compared
     assert_eq!(job(&w).backup().code, 2);
-    let other = Owner { format: OWNER_FORMAT.into(), product: "archetype".into(), installation: installation(&w), since: "x".into() };
-    std::fs::write(w.bucket.join("owner-view.json"), serde_json::to_vec(&other).unwrap()).unwrap(); // WHAT: another product's marker under View's name. WHY: refused
+    let other = Owner {
+        format: OWNER_FORMAT.into(),
+        product: "archetype".into(),
+        installation: installation(&w),
+        since: "x".into(),
+    };
+    std::fs::write(
+        w.bucket.join("owner-view.json"),
+        serde_json::to_vec(&other).unwrap(),
+    )
+    .unwrap(); // WHAT: another product's marker under View's name. WHY: refused
     assert_eq!(job(&w).backup().code, 2);
 }
 
 #[test]
 fn data_with_no_office_id_is_not_backed_up() {
     let w = world();
-    let store = crate::Store::open(&w.data.join("hyperview.sqlite"), &w.data.join("files")).unwrap();
-    store.with(|db| { db.execute("DELETE FROM settings WHERE key = ?1", [crate::api::settings::INSTALLATION])?; Ok(()) }).unwrap(); // WHAT: a server never started. WHY: nothing to name the target's office by
+    let store =
+        crate::Store::open(&w.data.join("hyperview.sqlite"), &w.data.join("files")).unwrap();
+    store
+        .with(|db| {
+            db.execute(
+                "DELETE FROM settings WHERE key = ?1",
+                [crate::api::settings::INSTALLATION],
+            )?;
+            Ok(())
+        })
+        .unwrap(); // WHAT: a server never started. WHY: nothing to name the target's office by
     drop(store);
     let e = job(&w).backup();
     assert_eq!(e.code, 2, "{e:?}");
     assert!(e.why.contains("start the server once"), "{}", e.why); // WHAT: what to do. WHY: plain words
-    assert!(!w.bucket.join("owner-view.json").exists(), "no target adopted"); // WHAT: nothing claimed. WHY: an unnamed office claims nothing
+    assert!(
+        !w.bucket.join("owner-view.json").exists(),
+        "no target adopted"
+    ); // WHAT: nothing claimed. WHY: an unnamed office claims nothing
 }
 
 #[test]
 fn the_drill_says_whose_backup_it_restored_and_refuses_another_offices_catalog() {
     let w = world();
     assert_eq!(job(&w).backup().code, 0);
-    let cat = files_in(&w.bucket.join("daily")).into_iter().find(|p| p.to_string_lossy().ends_with(EXT)).unwrap();
-    let plain = fake::open(&std::fs::read_to_string(&w.id).unwrap(), &std::fs::read(&cat).unwrap()).unwrap();
+    let cat = files_in(&w.bucket.join("daily"))
+        .into_iter()
+        .find(|p| p.to_string_lossy().ends_with(EXT))
+        .unwrap();
+    let plain = fake::open(
+        &std::fs::read_to_string(&w.id).unwrap(),
+        &std::fs::read(&cat).unwrap(),
+    )
+    .unwrap();
     let t = Tmp::new("man");
-    untar(&mut flate2::read::GzDecoder::new(&plain[..]), &t.0.join("x"), 1 << 30, EXPECT).unwrap();
-    let m: Manifest = serde_json::from_slice(&std::fs::read(t.0.join("x/manifest.json")).unwrap()).unwrap();
-    assert_eq!((m.installation, m.company.as_deref()), (Some(installation(&w)), Some("Test Fab Co")), "the encrypted manifest names the office"); // WHAT: whose data. WHY: a restore can tell
+    untar(
+        &mut flate2::read::GzDecoder::new(&plain[..]),
+        &t.0.join("x"),
+        1 << 30,
+        EXPECT,
+    )
+    .unwrap();
+    let m: Manifest =
+        serde_json::from_slice(&std::fs::read(t.0.join("x/manifest.json")).unwrap()).unwrap();
+    assert_eq!(
+        (m.installation, m.company.as_deref()),
+        (Some(installation(&w)), Some("Test Fab Co")),
+        "the encrypted manifest names the office"
+    ); // WHAT: whose data. WHY: a restore can tell
     let e = drill(&w, &w.id, "s1").run();
     assert_eq!(e.code, 0, "{e:?}");
     let log = std::fs::read_to_string(w.work.join("view/offsite.log")).unwrap();
-    assert!(log.contains(&format!("Test Fab Co, office {}", installation(&w))), "the summary names the office"); // WHAT: said. WHY: the person restoring knows whose it is
+    assert!(
+        log.contains(&format!("Test Fab Co, office {}", installation(&w))),
+        "the summary names the office"
+    ); // WHAT: said. WHY: the person restoring knows whose it is
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let later = object_name("view", time::OffsetDateTime::now_utc());
-    plant(&w, &later, |m| m["installation"] = "inst_0000000000000000000000ff".into(), 0); // WHAT: a newer catalog from another office, locked to the same key. WHY: someone copied it in
+    plant(
+        &w,
+        &later,
+        |m| m["installation"] = "inst_0000000000000000000000ff".into(),
+        0,
+    ); // WHAT: a newer catalog from another office, locked to the same key. WHY: someone copied it in
     let e = drill(&w, &w.id, "s2").run();
     assert_eq!(e.code, 2, "{e:?}"); // WHAT: refused. WHY: never restored as this office's data
-    assert!(e.why.contains("was made by office inst_0000000000000000000000ff"), "{}", e.why);
-    plant(&w, &later, |m| { m.as_object_mut().unwrap().remove("installation"); }, 0); // WHAT: a catalog from before catalogs named their office. WHY: still restores
+    assert!(
+        e.why
+            .contains("was made by office inst_0000000000000000000000ff"),
+        "{}",
+        e.why
+    );
+    plant(
+        &w,
+        &later,
+        |m| {
+            m.as_object_mut().unwrap().remove("installation");
+        },
+        0,
+    ); // WHAT: a catalog from before catalogs named their office. WHY: still restores
     std::fs::remove_dir_all(w.root.join("s3")).ok();
     let e = drill(&w, &w.id, "s3").run();
     assert_eq!(e.code, 0, "an old catalog still drills: {e:?}");
@@ -1844,17 +1971,35 @@ fn the_citadel_cell_s_newest_backup_goes_off_site_and_the_drill_checks_it() {
     std::fs::create_dir_all(&cell).unwrap(); // WHAT: made. WHY: the backups go in it
     put(cell.join("Backup 2026-11-11.zip"), b"older backup").unwrap(); // WHAT: an older one. WHY: only the newest goes
     std::thread::sleep(std::time::Duration::from_millis(1100)); // WHAT: a second apart. WHY: the newest is told by its time
-    put(cell.join("Backup 2026-11-12.zip"), b"last night's estimating data").unwrap(); // WHAT: last night's. WHY: the one that goes
+    put(
+        cell.join("Backup 2026-11-12.zip"),
+        b"last night's estimating data",
+    )
+    .unwrap(); // WHAT: last night's. WHY: the one that goes
     put(cell.join("Backup 2026-11-12.zip.tmp"), b"half").unwrap(); // WHAT: one still being written. WHY: never packed
-    let with_cell = Job { citadel: Some(cell.clone()), ..job(&w) }; // WHAT: the job with the cell's folder. WHY: as on LatCon's server
+    let with_cell = Job {
+        citadel: Some(cell.clone()),
+        ..job(&w)
+    }; // WHAT: the job with the cell's folder. WHY: as on LatCon's server
     assert_eq!(with_cell.backup().code, 0); // WHAT: tonight's backup. WHY: the cell's copy goes with it
     let log = std::fs::read_to_string(w.work.join("view/offsite.log")).unwrap(); // WHAT: the job's log. WHY: it says what went
-    assert!(log.contains("Backup 2026-11-12.zip"), "the newest backup went: {log}"); // WHAT: said. WHY: never silent
+    assert!(
+        log.contains("Backup 2026-11-12.zip"),
+        "the newest backup went: {log}"
+    ); // WHAT: said. WHY: never silent
     let mut d = drill(&w, &w.id, "scratch-cell"); // WHAT: a full drill. WHY: the restore is proven
-    d.job = Job { citadel: Some(cell), ..job(&w) }; // WHAT: the same job. WHY: drilled as made
+    d.job = Job {
+        citadel: Some(cell),
+        ..job(&w)
+    }; // WHAT: the same job. WHY: drilled as made
     d.keep = true; // WHAT: the restored folder kept. WHY: read below
     let e = d.run(); // WHAT: the drill. WHY: it checks the cell's copy too
     assert_eq!(e.code, 0, "{e:?}"); // WHAT: passed. WHY: the fingerprint matched
     let restored = w.root.join("scratch-cell/restored"); // WHAT: the restored folder. WHY: read below
-    assert_eq!(std::fs::read(restored.join(CITADEL_IN_CATALOG)).unwrap_or_else(|e| panic!("{e}: {:?}", files_in(&w.root.join("scratch-cell")))), b"last night's estimating data", "the cell's backup comes back"); // WHAT: restored. WHY: the cell's data is covered off-site
+    assert_eq!(
+        std::fs::read(restored.join(CITADEL_IN_CATALOG))
+            .unwrap_or_else(|e| panic!("{e}: {:?}", files_in(&w.root.join("scratch-cell")))),
+        b"last night's estimating data",
+        "the cell's backup comes back"
+    ); // WHAT: restored. WHY: the cell's data is covered off-site
 }

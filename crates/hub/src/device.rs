@@ -70,7 +70,10 @@ pub fn device_id(public_key: &[u8; 32]) -> String {
 /// Whether `text` reads as a device id: 32 lowercase hex digits.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn is_device_id(text: &str) -> bool {
-    text.len() == 32 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) // WHAT: the shape and nothing else. WHY: a header that isn't one is refused before the database is asked
+    text.len() == 32
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) // WHAT: the shape and nothing else. WHY: a header that isn't one is refused before the database is asked
 }
 
 /// A public key sent as base64 (exactly 44 characters for 32 bytes) that is
@@ -80,7 +83,9 @@ pub fn parse_public_key(text: &str) -> Option<[u8; 32]> {
     if text.len() != 44 {
         return None; // WHAT: the wrong length. WHY: 32 bytes are always 44 characters of padded base64
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(text).ok()?; // WHAT: standard base64, padded. WHY: what .NET's Convert.ToBase64String writes
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .ok()?; // WHAT: standard base64, padded. WHY: what .NET's Convert.ToBase64String writes
     let key: [u8; 32] = bytes.try_into().ok()?; // WHAT: exactly 32 bytes. WHY: an Ed25519 public key
     if base64::engine::general_purpose::STANDARD.encode(key) != text {
         return None; // WHAT: a spelling that doesn't round-trip (stray low bits in the padding). WHY: one key has one text, so one key has one row
@@ -108,22 +113,29 @@ pub fn body_hash(body: &[u8]) -> String {
 /// A field that goes on a line of its own: one line of printable text, no
 /// longer than `longest` characters.
 fn one_line(field: &str, longest: usize) -> bool {
-    !field.is_empty() && field.chars().count() <= longest && !field.chars().any(char::is_control) // WHAT: present, bounded, no line breaks or other control characters. WHY: no field can move another into its place
+    !field.is_empty() && field.chars().count() <= longest && !field.chars().any(char::is_control)
+    // WHAT: present, bounded, no line breaks or other control characters. WHY: no field can move another into its place
 }
 
 /// A method: upper-case ASCII letters only.
 fn is_method(method: &str) -> bool {
-    (1..=10).contains(&method.len()) && method.bytes().all(|b| b.is_ascii_uppercase()) // WHAT: GET, POST, PUT, DELETE and the like. WHY: anything else can't be a method and is never signed
+    (1..=10).contains(&method.len()) && method.bytes().all(|b| b.is_ascii_uppercase())
+    // WHAT: GET, POST, PUT, DELETE and the like. WHY: anything else can't be a method and is never signed
 }
 
 /// A request target: starts with "/", printable ASCII without spaces.
 fn is_target(target: &str) -> bool {
-    target.starts_with('/') && target.len() <= LONGEST_TARGET && target.bytes().all(|b| (b'!'..=b'~').contains(&b)) // WHAT: what goes on the request line. WHY: Citadel's rule, so both sides refuse the same targets
+    target.starts_with('/')
+        && target.len() <= LONGEST_TARGET
+        && target.bytes().all(|b| (b'!'..=b'~').contains(&b)) // WHAT: what goes on the request line. WHY: Citadel's rule, so both sides refuse the same targets
 }
 
 /// 64 lowercase hex digits: a SHA-256 written out.
 fn is_hex64(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) // WHAT: the shape. WHY: a body hash or a pin, and nothing else
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) // WHAT: the shape. WHY: a body hash or a pin, and nothing else
 }
 
 /// A server pin line: 64 lowercase hex digits, or [`NO_PIN`].
@@ -136,10 +148,10 @@ fn is_pin_line(pin: &str) -> bool {
 pub struct Enroll<'a> {
     pub server_pin: &'a str, // WHAT: the server's 8714 pin, or "none". WHY: a request made to an impostor can't be relayed
     pub public_key: &'a str, // WHAT: the key as base64. WHY: signed as the text sent
-    pub app: &'a str, // WHAT: view, cad, archetype or latcon-estimating. WHY: who is asking
-    pub machine: &'a str, // WHAT: the computer's name. WHY: what an admin sees
-    pub os_user: &'a str, // WHAT: the Windows user. WHY: likewise
-    pub time: i64, // WHAT: Unix seconds. WHY: a proof from long ago is refused
+    pub app: &'a str,        // WHAT: view, cad, archetype or latcon-estimating. WHY: who is asking
+    pub machine: &'a str,    // WHAT: the computer's name. WHY: what an admin sees
+    pub os_user: &'a str,    // WHAT: the Windows user. WHY: likewise
+    pub time: i64,           // WHAT: Unix seconds. WHY: a proof from long ago is refused
 }
 
 impl Enroll<'_> {
@@ -150,16 +162,21 @@ impl Enroll<'_> {
     /// When a field isn't well formed, so it can't be signed or checked.
     pub fn message(&self) -> Result<Vec<u8>, String> {
         if !is_pin_line(self.server_pin) {
-            return Err("the server's pin isn't 64 lowercase hex digits".into()); // WHAT: refused. WHY: a proof bound to nothing binds nothing
+            return Err("the server's pin isn't 64 lowercase hex digits".into());
+            // WHAT: refused. WHY: a proof bound to nothing binds nothing
         }
         if parse_public_key(self.public_key).is_none() {
-            return Err("the public key isn't a 32-byte Ed25519 key in base64".into()); // WHAT: refused. WHY: as above
+            return Err("the public key isn't a 32-byte Ed25519 key in base64".into());
+            // WHAT: refused. WHY: as above
         }
         if !APPS.contains(&self.app) {
-            return Err("the app isn't one of view, cad, archetype or latcon-estimating".into()); // WHAT: refused. WHY: the list is fixed
+            return Err("the app isn't one of view, cad, archetype or latcon-estimating".into());
+            // WHAT: refused. WHY: the list is fixed
         }
         if !one_line(self.machine, LONGEST_NAME) || !one_line(self.os_user, LONGEST_NAME) {
-            return Err("the computer's name or the Windows user name isn't one line of text".into()); // WHAT: refused. WHY: a line break would move the next field
+            return Err(
+                "the computer's name or the Windows user name isn't one line of text".into(),
+            ); // WHAT: refused. WHY: a line break would move the next field
         }
         if self.time < 0 {
             return Err("the time is before 1970".into()); // WHAT: refused. WHY: never a real clock
@@ -176,11 +193,11 @@ impl Enroll<'_> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request<'a> {
     pub server_pin: &'a str, // WHAT: the server's 8714 pin, or "none". WHY: a request signed for one server is never good at another, even the same device's
-    pub device_id: &'a str, // WHAT: the signing device's id. WHY: the key is found by it
-    pub method: &'a str, // WHAT: GET, POST... WHY: a signed GET is never a POST
+    pub device_id: &'a str,  // WHAT: the signing device's id. WHY: the key is found by it
+    pub method: &'a str,     // WHAT: GET, POST... WHY: a signed GET is never a POST
     pub target: &'a str, // WHAT: the path and query exactly as sent. WHY: a signature for one route is never another's
     pub body_sha256: &'a str, // WHAT: the body's digest in hex. WHY: the body can't be changed on the way
-    pub time: i64, // WHAT: Unix seconds. WHY: checked within ±300 s
+    pub time: i64,            // WHAT: Unix seconds. WHY: checked within ±300 s
 }
 
 impl Request<'_> {
@@ -192,8 +209,16 @@ impl Request<'_> {
     ///
     /// When a field isn't well formed, so it can't be signed or checked.
     pub fn message(&self) -> Result<Vec<u8>, String> {
-        if !is_pin_line(self.server_pin) || !is_device_id(self.device_id) || !is_method(self.method) || !is_target(self.target) || !is_hex64(self.body_sha256) || self.time < 0 {
-            return Err("a request field isn't well formed, so it can't be signed or checked".into()); // WHAT: refused whole. WHY: Citadel's rule; hostile headers only ever make it refuse
+        if !is_pin_line(self.server_pin)
+            || !is_device_id(self.device_id)
+            || !is_method(self.method)
+            || !is_target(self.target)
+            || !is_hex64(self.body_sha256)
+            || self.time < 0
+        {
+            return Err(
+                "a request field isn't well formed, so it can't be signed or checked".into(),
+            ); // WHAT: refused whole. WHY: Citadel's rule; hostile headers only ever make it refuse
         }
         Ok(format!(
             "{REQUEST_LABEL}\n{}\n{}\n{}\n{}\n{}\n{}\n",
@@ -209,7 +234,9 @@ pub fn parse_signature(text: &str) -> Option<Signature> {
     if text.len() != 88 {
         return None; // WHAT: the wrong length. WHY: 64 bytes are always 88 characters of padded base64
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(text).ok()?; // WHAT: standard base64. WHY: as .NET writes it
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .ok()?; // WHAT: standard base64. WHY: as .NET writes it
     let bytes: [u8; 64] = bytes.try_into().ok()?; // WHAT: exactly 64 bytes. WHY: an Ed25519 signature
     Some(Signature::from_bytes(&bytes)) // WHAT: the signature. WHY: checked against the key next
 }
@@ -217,8 +244,12 @@ pub fn parse_signature(text: &str) -> Option<Signature> {
 /// Whether `signature` (base64) is `public_key`'s signature of `message`.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn verify(public_key: &[u8; 32], message: &[u8], signature: &str) -> bool {
-    let Some(signature) = parse_signature(signature) else { return false }; // WHAT: a signature that doesn't read. WHY: never verifies
-    let Ok(key) = VerifyingKey::from_bytes(public_key) else { return false }; // WHAT: a key that isn't a point. WHY: never verifies
+    let Some(signature) = parse_signature(signature) else {
+        return false;
+    }; // WHAT: a signature that doesn't read. WHY: never verifies
+    let Ok(key) = VerifyingKey::from_bytes(public_key) else {
+        return false;
+    }; // WHAT: a key that isn't a point. WHY: never verifies
     if key.is_weak() {
         return false; // WHAT: a small-order key. WHY: never trusted to have signed anything
     }
@@ -228,8 +259,8 @@ pub fn verify(public_key: &[u8; 32], message: &[u8], signature: &str) -> bool {
 /// The three headers a signed request carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Signed {
-    pub device: String, // WHAT: X-Excalibur-Device. WHY: §4
-    pub time: String, // WHAT: X-Excalibur-Time. WHY: §4
+    pub device: String,    // WHAT: X-Excalibur-Device. WHY: §4
+    pub time: String,      // WHAT: X-Excalibur-Time. WHY: §4
     pub signature: String, // WHAT: X-Excalibur-Signature. WHY: §4
     pub body: String, // WHAT: X-Excalibur-Body-SHA256, the body line's hash. WHY: the signature is checked before the body is read
 }
@@ -249,7 +280,9 @@ impl DeviceKey {
     /// The key whose private half is these 32 bytes.
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
     pub fn from_secret(secret: &[u8; 32]) -> DeviceKey {
-        DeviceKey { signing: SigningKey::from_bytes(secret) } // WHAT: the key. WHY: read back from where it is kept
+        DeviceKey {
+            signing: SigningKey::from_bytes(secret),
+        } // WHAT: the key. WHY: read back from where it is kept
     }
 
     /// A new key from the operating system's random numbers.
@@ -296,7 +329,8 @@ impl DeviceKey {
     /// The base64 signature of `message`.
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
     pub fn sign(&self, message: &[u8]) -> String {
-        base64::engine::general_purpose::STANDARD.encode(self.signing.sign(message).to_bytes()) // WHAT: Ed25519, deterministic. WHY: the same message always signs the same, so the test vectors hold
+        base64::engine::general_purpose::STANDARD.encode(self.signing.sign(message).to_bytes())
+        // WHAT: Ed25519, deterministic. WHY: the same message always signs the same, so the test vectors hold
     }
 
     /// The proof for an enrol request (§3). `public_key` in `fields` must be
@@ -317,11 +351,31 @@ impl DeviceKey {
     /// # Errors
     ///
     /// When the method or target isn't well formed.
-    pub fn sign_request(&self, server_pin: &str, method: &str, target: &str, body: &[u8], time: i64) -> Result<Signed, String> {
+    pub fn sign_request(
+        &self,
+        server_pin: &str,
+        method: &str,
+        target: &str,
+        body: &[u8],
+        time: i64,
+    ) -> Result<Signed, String> {
         let id = self.id(); // WHAT: this key's id. WHY: a field and the first header
         let hash = body_hash(body); // WHAT: the body's digest. WHY: the body line, and its own header
-        let message = Request { server_pin, device_id: &id, method, target, body_sha256: &hash, time }.message()?; // WHAT: the seven lines. WHY: §4
-        Ok(Signed { device: id, time: time.to_string(), signature: self.sign(&message), body: hash }) // WHAT: the headers. WHY: put on the request
+        let message = Request {
+            server_pin,
+            device_id: &id,
+            method,
+            target,
+            body_sha256: &hash,
+            time,
+        }
+        .message()?; // WHAT: the seven lines. WHY: §4
+        Ok(Signed {
+            device: id,
+            time: time.to_string(),
+            signature: self.sign(&message),
+            body: hash,
+        }) // WHAT: the headers. WHY: put on the request
     }
 }
 
@@ -347,7 +401,10 @@ impl Signer {
     /// A signer for `key`.
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
     pub fn new(key: DeviceKey) -> Signer {
-        Signer { key, recent: std::sync::Mutex::new(std::collections::VecDeque::new()) }
+        Signer {
+            key,
+            recent: std::sync::Mutex::new(std::collections::VecDeque::new()),
+        }
     }
 
     /// The key itself.
@@ -362,11 +419,21 @@ impl Signer {
     /// # Errors
     ///
     /// When the method or target isn't well formed.
-    pub fn sign(&self, server_pin: &str, method: &str, target: &str, body: &[u8], now: i64) -> Result<Signed, String> {
+    pub fn sign(
+        &self,
+        server_pin: &str,
+        method: &str,
+        target: &str,
+        body: &[u8],
+        now: i64,
+    ) -> Result<Signed, String> {
         let what = format!("{method} {target} {}", body_hash(body)); // WHAT: the request, less its time. WHY: what makes two signatures the same
         let mut time = now; // WHAT: the second to sign at. WHY: moved on only when taken
         if let Ok(mut recent) = self.recent.lock() {
-            while recent.front().is_some_and(|(_, at)| *at < now - WINDOW_SECONDS) {
+            while recent
+                .front()
+                .is_some_and(|(_, at)| *at < now - WINDOW_SECONDS)
+            {
                 recent.pop_front(); // WHAT: forgotten once past the window. WHY: the server forgets them too
             }
             while recent.iter().any(|(w, at)| *w == what && *at == time) {
@@ -377,7 +444,8 @@ impl Signer {
                 recent.pop_front(); // WHAT: bounded. WHY: a long burst can't grow it without end
             }
         }
-        self.key.sign_request(server_pin, method, target, body, time) // WHAT: signed. WHY: §4
+        self.key
+            .sign_request(server_pin, method, target, body, time) // WHAT: signed. WHY: §4
     }
 }
 
@@ -395,7 +463,7 @@ pub struct Ask {
     pub display_name: String, // WHAT: the person's own name, as the app knows it. WHY: "Dana wants to use..."; not signed
     #[serde(default)]
     pub platform: String, // WHAT: windows-x64 and the like. WHY: shown; not signed
-    pub time: i64, // WHAT: Unix seconds. WHY: signed; an old proof is refused
+    pub time: i64,     // WHAT: Unix seconds. WHY: signed; an old proof is refused
     pub proof: String, // WHAT: the base64 signature of the seven lines. WHY: proves the asker holds the key, and which server it meant
 }
 
@@ -406,9 +474,26 @@ impl Ask {
     ///
     /// When a field isn't well formed.
     #[allow(clippy::too_many_arguments)] // WHAT: every field of the request. WHY: §3 lists them; a struct for them would be the request itself
-    pub fn signed(key: &DeviceKey, server_pin: &str, app: &str, app_version: &str, machine: &str, os_user: &str, display_name: &str, platform: &str, time: i64) -> Result<Ask, String> {
+    pub fn signed(
+        key: &DeviceKey,
+        server_pin: &str,
+        app: &str,
+        app_version: &str,
+        machine: &str,
+        os_user: &str,
+        display_name: &str,
+        platform: &str,
+        time: i64,
+    ) -> Result<Ask, String> {
         let public_key = key.public_key_text(); // WHAT: the key as sent. WHY: signed as this text
-        let proof = key.enroll_proof(&Enroll { server_pin, public_key: &public_key, app, machine, os_user, time })?; // WHAT: the seven lines signed. WHY: §3
+        let proof = key.enroll_proof(&Enroll {
+            server_pin,
+            public_key: &public_key,
+            app,
+            machine,
+            os_user,
+            time,
+        })?; // WHAT: the seven lines signed. WHY: §3
         Ok(Ask {
             public_key,
             app: app.to_string(),
@@ -427,7 +512,16 @@ impl Ask {
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
     pub fn proven(&self, server_pin: &str) -> Option<[u8; 32]> {
         let key = parse_public_key(&self.public_key)?; // WHAT: the key, read. WHY: a key that isn't one proves nothing
-        let message = Enroll { server_pin, public_key: &self.public_key, app: &self.app, machine: &self.machine, os_user: &self.os_user, time: self.time }.message().ok()?; // WHAT: the seven lines as the server sees them. WHY: its own pin, never the asker's idea of it
+        let message = Enroll {
+            server_pin,
+            public_key: &self.public_key,
+            app: &self.app,
+            machine: &self.machine,
+            os_user: &self.os_user,
+            time: self.time,
+        }
+        .message()
+        .ok()?; // WHAT: the seven lines as the server sees them. WHY: its own pin, never the asker's idea of it
         verify(&key, &message, &self.proof).then_some(key) // WHAT: the key, when the proof holds. WHY: stored only then
     }
 }
@@ -436,7 +530,7 @@ impl Ask {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Answer {
     pub device_id: String, // WHAT: the id the server worked out. WHY: the app checks it against its own
-    pub state: String, // WHAT: waiting or approved. WHY: §3
+    pub state: String,     // WHAT: waiting or approved. WHY: §3
 }
 
 /// `GET /api/v1/devices/me`'s answer (§3).
@@ -498,7 +592,7 @@ pub fn short_id(id: &str) -> String {
 pub fn app_title(app: &str) -> &str {
     match app {
         "view" => "Excalibur View", // WHAT: View. WHY: its own name
-        "cad" => "Excalibur CAD", // WHAT: CAD. WHY: likewise
+        "cad" => "Excalibur CAD",   // WHAT: CAD. WHY: likewise
         "archetype" => "Archetype", // WHAT: Archetype. WHY: likewise
         "latcon-estimating" => "LatCon Estimating", // WHAT: Citadel's app at LatCon. WHY: likewise
         other => other, // WHAT: anything else, as it is. WHY: never stored, but never hidden either
@@ -514,15 +608,28 @@ fn zeroed() -> [u8; 32] {
 /// This computer's name, as Windows or the system says it.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn machine_name() -> String {
-    let named = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|n| !n.trim().is_empty()); // WHAT: Windows' name, or the shell's. WHY: what an admin recognises
-    let named = named.or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|n| n.trim().to_string())).filter(|n| !n.is_empty()); // WHAT: else the system's file. WHY: a Mac or Linux box without the variable
+    let named = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .filter(|n| !n.trim().is_empty()); // WHAT: Windows' name, or the shell's. WHY: what an admin recognises
+    let named = named
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|n| n.trim().to_string())
+        })
+        .filter(|n| !n.is_empty()); // WHAT: else the system's file. WHY: a Mac or Linux box without the variable
     clean(&named.unwrap_or_else(|| "this computer".to_string())) // WHAT: one short line. WHY: signed and shown
 }
 
 /// The signed-in user's name, as the system says it.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn os_user() -> String {
-    clean(&std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "user".to_string())) // WHAT: Windows' user, or the shell's. WHY: "signed in to Windows as dana"
+    clean(
+        &std::env::var("USERNAME")
+            .or_else(|_| std::env::var("USER"))
+            .unwrap_or_else(|_| "user".to_string()),
+    ) // WHAT: Windows' user, or the shell's. WHY: "signed in to Windows as dana"
 }
 
 /// This build's platform, as the list shows it.
@@ -542,8 +649,18 @@ pub fn platform() -> &'static str {
 /// Text made one short line: control characters dropped, at most
 /// `LONGEST_NAME` characters, never empty.
 fn clean(text: &str) -> String {
-    let one: String = text.chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect::<String>().trim().to_string(); // WHAT: printable, bounded. WHY: a field that isn't one line is never signed
-    if one.is_empty() { "unknown".to_string() } else { one } // WHAT: never empty. WHY: an empty field can't be signed
+    let one: String = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(LONGEST_NAME)
+        .collect::<String>()
+        .trim()
+        .to_string(); // WHAT: printable, bounded. WHY: a field that isn't one line is never signed
+    if one.is_empty() {
+        "unknown".to_string()
+    } else {
+        one
+    } // WHAT: never empty. WHY: an empty field can't be signed
 }
 
 /// Unix seconds of a UTC RFC 3339 time as the server writes it
@@ -551,16 +668,37 @@ fn clean(text: &str) -> String {
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn unix_of(text: &str) -> Option<i64> {
     let bytes = text.trim().as_bytes(); // WHAT: the text's bytes. WHY: read by position
-    if bytes.len() < 20 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' || !matches!(bytes.last(), Some(b'Z' | b'z')) {
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+        || !matches!(bytes.last(), Some(b'Z' | b'z'))
+    {
         return None; // WHAT: not the server's form. WHY: never guessed at
     }
-    let number = |from: usize, to: usize| std::str::from_utf8(&bytes[from..to]).ok()?.parse::<i64>().ok(); // WHAT: a number at a place. WHY: each field
+    let number = |from: usize, to: usize| {
+        std::str::from_utf8(&bytes[from..to])
+            .ok()?
+            .parse::<i64>()
+            .ok()
+    }; // WHAT: a number at a place. WHY: each field
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?); // WHAT: the date. WHY: days since 1970
     let (hours, minutes, seconds) = (number(11, 13)?, number(14, 16)?, number(17, 19)?); // WHAT: the time of day. WHY: seconds into the day
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hours > 23 || minutes > 59 || seconds > 60 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hours > 23
+        || minutes > 59
+        || seconds > 60
+    {
         return None; // WHAT: out of range. WHY: not a time
     }
-    let (year, month) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) }; // WHAT: the year from March. WHY: the days-from-civil sum
+    let (year, month) = if month <= 2 {
+        (year - 1, month + 9)
+    } else {
+        (year, month - 3)
+    }; // WHAT: the year from March. WHY: the days-from-civil sum
     let era = year.div_euclid(400); // WHAT: the 400-year era. WHY: as above
     let year_of_era = year - era * 400; // WHAT: the year inside its era. WHY: as above
     let day_of_year = (153 * month + 2) / 5 + day - 1; // WHAT: the day, counted from March. WHY: as above
@@ -596,14 +734,49 @@ mod tests {
     fn vectors() -> serde_json::Value {
         let key = fixed();
         let public = key.public_key_text();
-        let enroll = Enroll { server_pin: PIN, public_key: &public, app: "latcon-estimating", machine: "DANA-LAPTOP", os_user: "dana", time: 1_794_410_000 };
+        let enroll = Enroll {
+            server_pin: PIN,
+            public_key: &public,
+            app: "latcon-estimating",
+            machine: "DANA-LAPTOP",
+            os_user: "dana",
+            time: 1_794_410_000,
+        };
         let enroll_message = String::from_utf8(enroll.message().unwrap()).unwrap();
-        let get = key.sign_request(PIN, "GET", "/api/v1/devices/me", b"", 1_794_410_000).unwrap();
+        let get = key
+            .sign_request(PIN, "GET", "/api/v1/devices/me", b"", 1_794_410_000)
+            .unwrap();
         let body = br#"{"admin":false}"#;
         let post_target = format!("/api/v1/devices/{}/approve", key.id());
-        let post = key.sign_request(PIN, "POST", &post_target, body, 1_794_410_005).unwrap();
-        let get_message = String::from_utf8(Request { server_pin: PIN, device_id: &key.id(), method: "GET", target: "/api/v1/devices/me", body_sha256: &body_hash(b""), time: 1_794_410_000 }.message().unwrap()).unwrap();
-        let post_message = String::from_utf8(Request { server_pin: PIN, device_id: &key.id(), method: "POST", target: &post_target, body_sha256: &body_hash(body), time: 1_794_410_005 }.message().unwrap()).unwrap();
+        let post = key
+            .sign_request(PIN, "POST", &post_target, body, 1_794_410_005)
+            .unwrap();
+        let get_message = String::from_utf8(
+            Request {
+                server_pin: PIN,
+                device_id: &key.id(),
+                method: "GET",
+                target: "/api/v1/devices/me",
+                body_sha256: &body_hash(b""),
+                time: 1_794_410_000,
+            }
+            .message()
+            .unwrap(),
+        )
+        .unwrap();
+        let post_message = String::from_utf8(
+            Request {
+                server_pin: PIN,
+                device_id: &key.id(),
+                method: "POST",
+                target: &post_target,
+                body_sha256: &body_hash(body),
+                time: 1_794_410_005,
+            }
+            .message()
+            .unwrap(),
+        )
+        .unwrap();
         serde_json::json!({
             "contract": "docs/OFFICE-ENROLLMENT.md sections 3 and 4",
             "notes": [
@@ -634,7 +807,8 @@ mod tests {
     }
 
     fn vectors_file() -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/office-enrollment-vectors.json") // WHAT: the shared file. WHY: the .NET side tests against it
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/office-enrollment-vectors.json") // WHAT: the shared file. WHY: the .NET side tests against it
     }
 
     #[test]
@@ -643,8 +817,13 @@ mod tests {
         if std::env::var_os("EXCALIBUR_WRITE_VECTORS").is_some() {
             std::fs::write(vectors_file(), &made).unwrap(); // WHAT: written, only when asked. WHY: a change to the vectors is a change made on purpose
         }
-        let kept = std::fs::read_to_string(vectors_file()).expect("docs/office-enrollment-vectors.json is there");
-        assert_eq!(kept.replace("\r\n", "\n"), made, "the vectors file and the code disagree");
+        let kept = std::fs::read_to_string(vectors_file())
+            .expect("docs/office-enrollment-vectors.json is there");
+        assert_eq!(
+            kept.replace("\r\n", "\n"),
+            made,
+            "the vectors file and the code disagree"
+        );
     }
 
     #[test]
@@ -654,20 +833,34 @@ mod tests {
         input.extend(key.public_key()); // WHAT: label, line end, raw key. WHY: §3 written out by hand
         assert_eq!(key.id(), crate::update::hex(&Sha256::digest(&input)[..16]));
         assert!(is_device_id(&key.id()));
-        assert!(!is_device_id(&key.id().to_uppercase()), "upper case is not the form");
+        assert!(
+            !is_device_id(&key.id().to_uppercase()),
+            "upper case is not the form"
+        );
     }
 
     #[test]
     fn a_public_key_reads_only_in_its_one_form() {
         let key = fixed();
-        assert_eq!(parse_public_key(&key.public_key_text()), Some(key.public_key()));
+        assert_eq!(
+            parse_public_key(&key.public_key_text()),
+            Some(key.public_key())
+        );
         assert!(parse_public_key(&key.public_key_text()[..43]).is_none());
-        assert!(parse_public_key(&base64::engine::general_purpose::STANDARD.encode([0u8; 32])).is_none(), "a small-order point is refused");
+        assert!(
+            parse_public_key(&base64::engine::general_purpose::STANDARD.encode([0u8; 32]))
+                .is_none(),
+            "a small-order point is refused"
+        );
         let mut low = key.public_key_text().into_bytes();
         low[42] = if low[42] == b'A' { b'B' } else { low[42] }; // WHAT: a different last character. WHY: may not round-trip, or names another key
         let text = String::from_utf8(low).unwrap();
         if let Some(other) = parse_public_key(&text) {
-            assert_eq!(public_key_text(&other), text, "only a round-tripping spelling reads");
+            assert_eq!(
+                public_key_text(&other),
+                text,
+                "only a round-tripping spelling reads"
+            );
         }
     }
 
@@ -675,16 +868,60 @@ mod tests {
     fn a_field_with_a_line_break_is_never_signed() {
         let key = fixed();
         let public = key.public_key_text();
-        let good = Enroll { server_pin: PIN, public_key: &public, app: "view", machine: "PC", os_user: "dana", time: 1 };
+        let good = Enroll {
+            server_pin: PIN,
+            public_key: &public,
+            app: "view",
+            machine: "PC",
+            os_user: "dana",
+            time: 1,
+        };
         assert!(good.message().is_ok());
-        assert!(Enroll { machine: "PC\nview", ..good.clone() }.message().is_err());
-        assert!(Enroll { os_user: "", ..good.clone() }.message().is_err());
-        assert!(Enroll { app: "word", ..good.clone() }.message().is_err());
-        assert!(Enroll { server_pin: "ABC", ..good.clone() }.message().is_err());
-        assert!(Enroll { server_pin: NO_PIN, ..good.clone() }.message().is_ok(), "a server without HTTPS signs the word none");
-        assert!(key.sign_request(PIN, "GET", "/a b", b"", 1).is_err(), "a space in the target");
-        assert!(key.sign_request(PIN, "get", "/a", b"", 1).is_err(), "a method in lower case");
-        assert!(key.sign_request(PIN, "GET", "a", b"", 1).is_err(), "a target without its slash");
+        assert!(Enroll {
+            machine: "PC\nview",
+            ..good.clone()
+        }
+        .message()
+        .is_err());
+        assert!(Enroll {
+            os_user: "",
+            ..good.clone()
+        }
+        .message()
+        .is_err());
+        assert!(Enroll {
+            app: "word",
+            ..good.clone()
+        }
+        .message()
+        .is_err());
+        assert!(Enroll {
+            server_pin: "ABC",
+            ..good.clone()
+        }
+        .message()
+        .is_err());
+        assert!(
+            Enroll {
+                server_pin: NO_PIN,
+                ..good.clone()
+            }
+            .message()
+            .is_ok(),
+            "a server without HTTPS signs the word none"
+        );
+        assert!(
+            key.sign_request(PIN, "GET", "/a b", b"", 1).is_err(),
+            "a space in the target"
+        );
+        assert!(
+            key.sign_request(PIN, "get", "/a", b"", 1).is_err(),
+            "a method in lower case"
+        );
+        assert!(
+            key.sign_request(PIN, "GET", "a", b"", 1).is_err(),
+            "a target without its slash"
+        );
     }
 
     #[test]
@@ -698,22 +935,54 @@ mod tests {
     #[test]
     fn the_same_request_twice_in_one_second_is_signed_twice_apart() {
         let signer = Signer::new(fixed());
-        let first = signer.sign(PIN, "GET", "/api/v1/devices/me", b"", 1000).unwrap();
-        let second = signer.sign(PIN, "GET", "/api/v1/devices/me", b"", 1000).unwrap();
-        assert_ne!(first.signature, second.signature, "never one signature twice");
+        let first = signer
+            .sign(PIN, "GET", "/api/v1/devices/me", b"", 1000)
+            .unwrap();
+        let second = signer
+            .sign(PIN, "GET", "/api/v1/devices/me", b"", 1000)
+            .unwrap();
+        assert_ne!(
+            first.signature, second.signature,
+            "never one signature twice"
+        );
         assert_eq!(second.time, "1001");
-        let other = signer.sign(PIN, "GET", "/api/v1/projects", b"", 1000).unwrap();
+        let other = signer
+            .sign(PIN, "GET", "/api/v1/projects", b"", 1000)
+            .unwrap();
         assert_eq!(other.time, "1000", "another request keeps its own second");
     }
 
     #[test]
     fn a_signature_verifies_only_for_its_own_message() {
         let key = fixed();
-        let signed = key.sign_request(PIN, "POST", "/api/v1/x?y=1", b"{}", 100).unwrap();
-        let message = Request { server_pin: PIN, device_id: &key.id(), method: "POST", target: "/api/v1/x?y=1", body_sha256: &body_hash(b"{}"), time: 100 }.message().unwrap();
+        let signed = key
+            .sign_request(PIN, "POST", "/api/v1/x?y=1", b"{}", 100)
+            .unwrap();
+        let message = Request {
+            server_pin: PIN,
+            device_id: &key.id(),
+            method: "POST",
+            target: "/api/v1/x?y=1",
+            body_sha256: &body_hash(b"{}"),
+            time: 100,
+        }
+        .message()
+        .unwrap();
         assert!(verify(&key.public_key(), &message, &signed.signature));
-        let other = Request { server_pin: PIN, device_id: &key.id(), method: "POST", target: "/api/v1/x?y=2", body_sha256: &body_hash(b"{}"), time: 100 }.message().unwrap();
-        assert!(!verify(&key.public_key(), &other, &signed.signature), "another query");
+        let other = Request {
+            server_pin: PIN,
+            device_id: &key.id(),
+            method: "POST",
+            target: "/api/v1/x?y=2",
+            body_sha256: &body_hash(b"{}"),
+            time: 100,
+        }
+        .message()
+        .unwrap();
+        assert!(
+            !verify(&key.public_key(), &other, &signed.signature),
+            "another query"
+        );
         assert!(!verify(&key.public_key(), &message, "not a signature"));
     }
 
@@ -731,14 +1000,18 @@ mod tests {
 
         fn bytes(&mut self, most: usize) -> Vec<u8> {
             let n = usize::try_from(self.next() % (most as u64 + 1)).unwrap_or(0); // WHAT: a length up to `most`. WHY: short and long inputs
-            (0..n).map(|_| u8::try_from(self.next() & 0xff).unwrap_or(0)).collect() // WHAT: any bytes. WHY: the parser sees everything
+            (0..n)
+                .map(|_| u8::try_from(self.next() & 0xff).unwrap_or(0))
+                .collect() // WHAT: any bytes. WHY: the parser sees everything
         }
 
         /// Text that is mostly what a header could hold, sometimes not.
         fn text(&mut self, most: usize) -> String {
             let alphabet = b"0123456789abcdefABCDEF+/=:-_ \n\r\t{}\"\\/?.%\x00\xc3\xa9"; // WHAT: hex, base64, separators, line breaks, a zero and a split UTF-8 letter. WHY: near-misses of real fields, and the bytes that smuggle lines
             let n = usize::try_from(self.next() % (most as u64 + 1)).unwrap_or(0); // WHAT: a length up to `most`. WHY: short and long
-            let picked: Vec<u8> = (0..n).map(|_| alphabet[usize::try_from(self.next()).unwrap_or(0) % alphabet.len()]).collect(); // WHAT: the letters. WHY: drawn from the alphabet
+            let picked: Vec<u8> = (0..n)
+                .map(|_| alphabet[usize::try_from(self.next()).unwrap_or(0) % alphabet.len()])
+                .collect(); // WHAT: the letters. WHY: drawn from the alphabet
             String::from_utf8_lossy(&picked).into_owned() // WHAT: as text, broken letters replaced. WHY: the fields are strings
         }
     }
@@ -748,21 +1021,36 @@ mod tests {
         let key = fixed(); // WHAT: the test key. WHY: the one the random signatures are checked against
         let public = key.public_key(); // WHAT: its public half. WHY: what the verifier holds
         let mut random = Random(0x0DDB_1A5E_5BAD_5EED); // WHAT: a fixed seed. WHY: a failure runs again exactly
-        for round in 0..20_000 { // WHAT: twenty thousand rounds. WHY: wide, and still quick
-            let signature = if round % 3 == 0 { base64::engine::general_purpose::STANDARD.encode(random.bytes(64)) } else { random.text(100) }; // WHAT: random signatures, some well formed. WHY: the parser and the verifier
+        for round in 0..20_000 {
+            // WHAT: twenty thousand rounds. WHY: wide, and still quick
+            let signature = if round % 3 == 0 {
+                base64::engine::general_purpose::STANDARD.encode(random.bytes(64))
+            } else {
+                random.text(100)
+            }; // WHAT: random signatures, some well formed. WHY: the parser and the verifier
             let message = random.bytes(300); // WHAT: random lines. WHY: never signed by the key
-            assert!(!verify(&public, &message, &signature), "a random signature never verifies (round {round})"); // WHAT: refused, never a panic. WHY: the verifier
+            assert!(
+                !verify(&public, &message, &signature),
+                "a random signature never verifies (round {round})"
+            ); // WHAT: refused, never a panic. WHY: the verifier
             let _ = parse_public_key(&random.text(60)); // WHAT: random key text. WHY: never panics
-            let request = Request { // WHAT: a request of random fields. WHY: the message builder
+            let request = Request {
+                // WHAT: a request of random fields. WHY: the message builder
                 server_pin: &random.text(70), // WHAT: a random pin line. WHY: likewise
-                device_id: &random.text(40), // WHAT: a random id. WHY: likewise
-                method: &random.text(8), // WHAT: a random method. WHY: likewise
-                target: &random.text(120), // WHAT: a random target. WHY: likewise
+                device_id: &random.text(40),  // WHAT: a random id. WHY: likewise
+                method: &random.text(8),      // WHAT: a random method. WHY: likewise
+                target: &random.text(120),    // WHAT: a random target. WHY: likewise
                 body_sha256: &random.text(70), // WHAT: a random hash. WHY: likewise
-                time: i64::try_from(random.next() >> 1).unwrap_or(0) - i64::try_from(random.next() >> 2).unwrap_or(0), // WHAT: a time either side of zero. WHY: signs and sizes
+                time: i64::try_from(random.next() >> 1).unwrap_or(0)
+                    - i64::try_from(random.next() >> 2).unwrap_or(0), // WHAT: a time either side of zero. WHY: signs and sizes
             };
-            if let Ok(lines) = request.message() { // WHAT: when the fields are allowed. WHY: anything else is refused
-                assert_eq!(lines.split(|b| *b == b'\n').count(), 8, "a message that is made is always seven lines, nothing smuggled in"); // WHAT: seven ended lines, so eight pieces. WHY: no field adds one
+            if let Ok(lines) = request.message() {
+                // WHAT: when the fields are allowed. WHY: anything else is refused
+                assert_eq!(
+                    lines.split(|b| *b == b'\n').count(),
+                    8,
+                    "a message that is made is always seven lines, nothing smuggled in"
+                ); // WHAT: seven ended lines, so eight pieces. WHY: no field adds one
             }
         }
     }
@@ -771,24 +1059,63 @@ mod tests {
     fn random_enrol_proofs_never_panic_and_never_prove() {
         let key = fixed(); // WHAT: the test key. WHY: sometimes the request names a real key
         let mut random = Random(0x005E_ED0F_E4F0_11ED); // WHAT: a fixed seed. WHY: a failure runs again exactly
-        for round in 0..20_000 { // WHAT: twenty thousand rounds. WHY: wide, and still quick
+        for round in 0..20_000 {
+            // WHAT: twenty thousand rounds. WHY: wide, and still quick
             let ask = Ask {
-                public_key: if round % 4 == 0 { key.public_key_text() } else { random.text(60) }, // WHAT: a real key a quarter of the time. WHY: deeper than the key parser
-                app: ["view", "cad", "archetype", "latcon-estimating", "word"][usize::try_from(random.next() % 5).unwrap_or(0)].to_string(), // WHAT: the apps, and one that isn't. WHY: the app check
+                public_key: if round % 4 == 0 {
+                    key.public_key_text()
+                } else {
+                    random.text(60)
+                }, // WHAT: a real key a quarter of the time. WHY: deeper than the key parser
+                app: ["view", "cad", "archetype", "latcon-estimating", "word"]
+                    [usize::try_from(random.next() % 5).unwrap_or(0)]
+                .to_string(), // WHAT: the apps, and one that isn't. WHY: the app check
                 app_version: random.text(20), // WHAT: random. WHY: every field
-                machine: random.text(40), // WHAT: random. WHY: likewise
-                os_user: random.text(40), // WHAT: random. WHY: likewise
+                machine: random.text(40),     // WHAT: random. WHY: likewise
+                os_user: random.text(40),     // WHAT: random. WHY: likewise
                 display_name: random.text(40), // WHAT: random. WHY: likewise
-                platform: random.text(20), // WHAT: random. WHY: likewise
+                platform: random.text(20),    // WHAT: random. WHY: likewise
                 time: i64::try_from(random.next() >> 1).unwrap_or(0), // WHAT: a random time. WHY: likewise
-                proof: if round % 2 == 0 { base64::engine::general_purpose::STANDARD.encode(random.bytes(64)) } else { random.text(100) }, // WHAT: half well-formed proofs. WHY: past the parser to the verifier
+                proof: if round % 2 == 0 {
+                    base64::engine::general_purpose::STANDARD.encode(random.bytes(64))
+                } else {
+                    random.text(100)
+                }, // WHAT: half well-formed proofs. WHY: past the parser to the verifier
             }; // WHAT: a random request to be let in. WHY: the proof parser and checker
-            assert!(ask.proven(PIN).is_none(), "a random proof never proves (round {round})"); // WHAT: refused, never a panic. WHY: the proof checker
-            if let Ok(lines) = (Enroll { server_pin: PIN, public_key: &ask.public_key, app: &ask.app, machine: &ask.machine, os_user: &ask.os_user, time: ask.time }).message() { // WHAT: the proof's message, when allowed. WHY: its builder
-                assert_eq!(lines.split(|b| *b == b'\n').count(), 8, "always seven lines"); // WHAT: seven ended lines, so eight pieces. WHY: no field adds one
+            assert!(
+                ask.proven(PIN).is_none(),
+                "a random proof never proves (round {round})"
+            ); // WHAT: refused, never a panic. WHY: the proof checker
+            if let Ok(lines) = (Enroll {
+                server_pin: PIN,
+                public_key: &ask.public_key,
+                app: &ask.app,
+                machine: &ask.machine,
+                os_user: &ask.os_user,
+                time: ask.time,
+            })
+            .message()
+            {
+                // WHAT: the proof's message, when allowed. WHY: its builder
+                assert_eq!(
+                    lines.split(|b| *b == b'\n').count(),
+                    8,
+                    "always seven lines"
+                ); // WHAT: seven ended lines, so eight pieces. WHY: no field adds one
             }
         }
-        let good = Ask::signed(&key, PIN, "view", "0.7.0", "PC", "dana", "Dana", "windows-x64", 1).unwrap(); // WHAT: a real request. WHY: the checker isn't simply refusing everything
+        let good = Ask::signed(
+            &key,
+            PIN,
+            "view",
+            "0.7.0",
+            "PC",
+            "dana",
+            "Dana",
+            "windows-x64",
+            1,
+        )
+        .unwrap(); // WHAT: a real request. WHY: the checker isn't simply refusing everything
         assert!(good.proven(PIN).is_some(), "and a real proof still proves"); // WHAT: proven. WHY: likewise
     }
 }

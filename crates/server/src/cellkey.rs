@@ -73,7 +73,7 @@ pub const KEY_SDDL: &str = "D:P(A;;FA;;;SY)"; // WHAT: SYSTEM full (FA) only. WH
 pub struct Entry {
     pub allow: bool, // WHAT: an allow entry (not a deny or anything else). WHY: only allow entries are expected
     pub inherited: bool, // WHAT: whether it came from the folder above. WHY: none may
-    pub mask: u32, // WHAT: the rights. WHY: compared exactly
+    pub mask: u32,   // WHAT: the rights. WHY: compared exactly
     pub sid: String, // WHAT: who, as an SID string. WHY: compared exactly
 }
 
@@ -107,7 +107,8 @@ pub fn locked_as_ours(protected: bool, entries: &[Entry]) -> bool {
     let want = [(SYSTEM, FULL)]; // WHAT: the one entry. WHY: [`KEY_SDDL`]
     protected // WHAT: nothing from above. WHY: the key store's folder grants others
         && entries.len() == want.len() // WHAT: exactly one. WHY: a second entry is somebody else's way in
-        && want.iter().all(|(sid, mask)| entries.iter().any(|e| e.allow && !e.inherited && e.sid == *sid && file_rights(e.mask) == *mask)) // WHAT: the system's, exactly, generic bits read as the rights they grant. WHY: less for the system is a change; anyone else is refused by the count
+        && want.iter().all(|(sid, mask)| entries.iter().any(|e| e.allow && !e.inherited && e.sid == *sid && file_rights(e.mask) == *mask))
+    // WHAT: the system's, exactly, generic bits read as the rights they grant. WHY: less for the system is a change; anyone else is refused by the count
 }
 
 /// Whether a key's owner is one this server accepts: the system, or the
@@ -124,7 +125,11 @@ pub fn owner_ok(owner: &str) -> bool {
 /// [`KEY_PREFIX`] and 32 hex digits.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn is_key_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 100 && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_{}.".contains(c)) // WHAT: plain characters only. WHY: it goes on the cell's command line and in a file
+    !name.is_empty()
+        && name.len() <= 100
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_{}.".contains(c)) // WHAT: plain characters only. WHY: it goes on the cell's command line and in a file
 }
 
 /// A new key's name, from 16 random bytes.
@@ -137,8 +142,8 @@ pub fn new_key_name(random: [u8; 16]) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Plan {
     Import, // WHAT: import the moved `tls.pfx`. WHY: the first start after the move; the computers' pins are kept
-    Make, // WHAT: make a new key and certificate. WHY: a new office, with nothing moved
-    Reuse, // WHAT: open the kept key. WHY: every later start
+    Make,   // WHAT: make a new key and certificate. WHY: a new office, with nothing moved
+    Reuse,  // WHAT: open the kept key. WHY: every later start
     ReuseAndIgnorePfx, // WHAT: open the kept key; a `tls.pfx` in the cell's folder is left alone and named in an alarm. WHY: once the office holds a key, nothing the cell's folder holds replaces it
 }
 
@@ -156,7 +161,12 @@ pub const STARTED_MARK: &str = "state/moved-from.json"; // WHAT: written at the 
 /// has served before. The cell is then not started, because making a new key
 /// would change the pin every computer holds.
 #[allow(clippy::fn_params_excessive_bools)] // WHAT: four yes-or-no facts. WHY: each is one thing seen on disk; the table of answers reads plainest with them side by side
-pub fn plan(pfx_in_cell: bool, kept_name: bool, kept_certificate: bool, started_before: bool) -> Result<Plan, String> {
+pub fn plan(
+    pfx_in_cell: bool,
+    kept_name: bool,
+    kept_certificate: bool,
+    started_before: bool,
+) -> Result<Plan, String> {
     match (kept_name, kept_certificate) {
         (true, true) if pfx_in_cell => Ok(Plan::ReuseAndIgnorePfx), // WHAT: held already; the file left alone. WHY: the cell can write its own folder, so a file there never replaces the office's key
         (true, true) => Ok(Plan::Reuse), // WHAT: held. WHY: the ordinary start
@@ -213,12 +223,27 @@ pub fn der_signature(raw: &[u8]) -> Option<Vec<u8>> {
 /// # Errors
 ///
 /// When rcgen refuses the parameters.
-pub fn certificate_params(machine: &str, now: time::OffsetDateTime) -> Result<rcgen::CertificateParams, String> {
-    let name: String = machine.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>().trim_matches('-').to_string(); // WHAT: letters, digits and dashes. WHY: Citadel's SafeName
-    let name = if (1..=63).contains(&name.len()) { name } else { "citadel-server".to_string() }; // WHAT: a usable DNS name. WHY: likewise
-    let mut params = rcgen::CertificateParams::new(vec![name, "localhost".to_string()]).map_err(|e| format!("the cell's certificate: {e}"))?; // WHAT: the two names. WHY: as Citadel's
+pub fn certificate_params(
+    machine: &str,
+    now: time::OffsetDateTime,
+) -> Result<rcgen::CertificateParams, String> {
+    let name: String = machine
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string(); // WHAT: letters, digits and dashes. WHY: Citadel's SafeName
+    let name = if (1..=63).contains(&name.len()) {
+        name
+    } else {
+        "citadel-server".to_string()
+    }; // WHAT: a usable DNS name. WHY: likewise
+    let mut params = rcgen::CertificateParams::new(vec![name, "localhost".to_string()])
+        .map_err(|e| format!("the cell's certificate: {e}"))?; // WHAT: the two names. WHY: as Citadel's
     params.distinguished_name = rcgen::DistinguishedName::new(); // WHAT: rcgen's default name gone. WHY: Citadel's subject only
-    params.distinguished_name.push(rcgen::DnType::CommonName, "Citadel Server"); // WHAT: CN=Citadel Server. WHY: as Citadel's
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "Citadel Server"); // WHAT: CN=Citadel Server. WHY: as Citadel's
     params.not_before = now - time::Duration::minutes(5); // WHAT: five minutes back. WHY: a clock a little behind still accepts it
     params.not_after = now + time::Duration::days(3652); // WHAT: ten years. WHY: SelfSigned.Lasts
     params.is_ca = rcgen::IsCa::ExplicitNoCa; // WHAT: never an authority. WHY: as Citadel's basic constraints
@@ -237,9 +262,21 @@ pub const SERVED: &str = "citadel_cell_served"; // WHAT: the setting's name. WHY
 /// kept. Only those that exist.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn key_copies(home: &Path, kept_as: Option<&Path>) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(folder(home)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pfx")) && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())).collect(); // WHAT: the .pfx files kept. WHY: each holds the key
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder(home))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pfx"))
+                && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+        })
+        .collect(); // WHAT: the .pfx files kept. WHY: each holds the key
     found.sort(); // WHAT: in one order. WHY: said the same way each time
-    if let Some(old) = kept_as.map(|k| k.join(PFX)).filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())) {
+    if let Some(old) = kept_as
+        .map(|k| k.join(PFX))
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+    {
         found.push(old); // WHAT: 1.0's own copy, in its renamed folder. WHY: it holds the key too
     }
     found
@@ -252,25 +289,34 @@ pub fn key_copies(home: &Path, kept_as: Option<&Path>) -> Vec<PathBuf> {
 /// # Errors
 ///
 /// Before the cell has served, when the kept key isn't whole, or when a copy can't be removed.
-pub fn forget_copies(home: &Path, kept_as: Option<&Path>, served: Option<&str>) -> Result<Vec<PathBuf>, String> {
+pub fn forget_copies(
+    home: &Path,
+    kept_as: Option<&Path>,
+    served: Option<&str>,
+) -> Result<Vec<PathBuf>, String> {
     let Some(when) = served else {
-        return Err("the Citadel cell hasn't answered a computer with its kept key yet, so the copies of its key were kept: they are the only way back if the key were lost. Run this again once the office's computers use the cell".to_string()); // WHAT: refused. WHY: Creede, 2026-11-16: only once the cell has served
+        return Err("the Citadel cell hasn't answered a computer with its kept key yet, so the copies of its key were kept: they are the only way back if the key were lost. Run this again once the office's computers use the cell".to_string());
+        // WHAT: refused. WHY: Creede, 2026-11-16: only once the cell has served
     };
     let kept = folder(home); // WHAT: the kept folder. WHY: below
     if !kept.join(KEY_NAME_FILE).is_file() || !kept.join(CERTIFICATE_FILE).is_file() {
-        return Err(format!("the cell's kept key isn't whole ({KEY_NAME_FILE} and {CERTIFICATE_FILE} in {}), so its copies were kept", kept.display())); // WHAT: refused. WHY: never the last copy of a key in doubt
+        return Err(format!("the cell's kept key isn't whole ({KEY_NAME_FILE} and {CERTIFICATE_FILE} in {}), so its copies were kept", kept.display()));
+        // WHAT: refused. WHY: never the last copy of a key in doubt
     }
     let copies = key_copies(home, kept_as); // WHAT: the copies. WHY: removed below
     for copy in &copies {
         if let Ok(meta) = std::fs::symlink_metadata(copy) {
             let mut permissions = meta.permissions(); // WHAT: its attributes. WHY: a read-only file can't be removed on Windows
             if permissions.readonly() {
-                #[allow(clippy::permissions_set_readonly_false)] // WHAT: read-only cleared on purpose. WHY: Windows' read-only flag only, so the file can be removed
+                #[allow(clippy::permissions_set_readonly_false)]
+                // WHAT: read-only cleared on purpose. WHY: Windows' read-only flag only, so the file can be removed
                 permissions.set_readonly(false); // WHAT: cleared. WHY: as above
                 let _ = std::fs::set_permissions(copy, permissions); // WHAT: set. WHY: removed next
             }
         }
-        std::fs::remove_file(copy).map_err(|e| format!("{} couldn't be removed ({e})", copy.display()))?; // WHAT: removed. WHY: the key lives only in Windows' key store from now on
+        std::fs::remove_file(copy)
+            .map_err(|e| format!("{} couldn't be removed ({e})", copy.display()))?;
+        // WHAT: removed. WHY: the key lives only in Windows' key store from now on
     }
     tracing::warn!("the copies of the Citadel cell's key were removed (the cell first served {when}): {copies:?}"); // WHAT: said. WHY: the log shows what went
     Ok(copies)
@@ -286,9 +332,14 @@ pub fn forget_copies(home: &Path, kept_as: Option<&Path>, served: Option<&str>) 
 pub fn cell_args(certificate: &[u8]) -> Result<Vec<String>, String> {
     use base64::Engine as _; // WHAT: base64. WHY: the certificate on the command line
     if certificate.is_empty() || certificate.len() > CERTIFICATE_MOST {
-        return Err("the kept certificate is empty or too big, so the cell was not started".to_string()); // WHAT: refused. WHY: never an odd string on the command line
+        return Err(
+            "the kept certificate is empty or too big, so the cell was not started".to_string(),
+        ); // WHAT: refused. WHY: never an odd string on the command line
     }
-    Ok(vec!["--certificate".into(), base64::engine::general_purpose::STANDARD.encode(certificate)]) // WHAT: the two words. WHY: Citadel's CellOptions reads them
+    Ok(vec![
+        "--certificate".into(),
+        base64::engine::general_purpose::STANDARD.encode(certificate),
+    ]) // WHAT: the two words. WHY: Citadel's CellOptions reads them
 }
 
 #[cfg(test)]
@@ -296,7 +347,12 @@ mod tests {
     use super::*;
 
     fn entry(sid: &str, mask: u32) -> Entry {
-        Entry { allow: true, inherited: false, mask, sid: sid.to_string() } // WHAT: one allow entry. WHY: the tests build lists of them
+        Entry {
+            allow: true,
+            inherited: false,
+            mask,
+            sid: sid.to_string(),
+        } // WHAT: one allow entry. WHY: the tests build lists of them
     }
 
     #[test]
@@ -304,10 +360,22 @@ mod tests {
         let cell = "S-1-5-80-1-2-3-4-5"; // WHAT: a cell's SID. WHY: as cell_sid makes them
         let ours = vec![entry(SYSTEM, FULL)]; // WHAT: exactly ours. WHY: passes
         assert!(locked_as_ours(true, &ours), "ours"); // WHAT: passes. WHY: as set
-        assert!(!locked_as_ours(false, &ours), "not protected: the store's folder grants others"); // WHAT: refused. WHY: inheritance would add entries
-        assert!(!locked_as_ours(true, &[entry(SYSTEM, FULL), entry(cell, READ)]), "the cell given read, as before 1.1.6"); // WHAT: refused, set back. WHY: the cell never uses the key now
-        assert!(!locked_as_ours(true, &[entry(SYSTEM, FULL), entry("S-1-5-32-545", READ)]), "Users added"); // WHAT: refused. WHY: anybody else gains nothing
-        assert!(!locked_as_ours(true, &[entry(SYSTEM, READ)]), "the system given less"); // WHAT: refused. WHY: the Office Server signs with it
+        assert!(
+            !locked_as_ours(false, &ours),
+            "not protected: the store's folder grants others"
+        ); // WHAT: refused. WHY: inheritance would add entries
+        assert!(
+            !locked_as_ours(true, &[entry(SYSTEM, FULL), entry(cell, READ)]),
+            "the cell given read, as before 1.1.6"
+        ); // WHAT: refused, set back. WHY: the cell never uses the key now
+        assert!(
+            !locked_as_ours(true, &[entry(SYSTEM, FULL), entry("S-1-5-32-545", READ)]),
+            "Users added"
+        ); // WHAT: refused. WHY: anybody else gains nothing
+        assert!(
+            !locked_as_ours(true, &[entry(SYSTEM, READ)]),
+            "the system given less"
+        ); // WHAT: refused. WHY: the Office Server signs with it
         let mut inherited = ours.clone();
         inherited[0].inherited = true; // WHAT: the system's entry from above. WHY: never inherited
         assert!(!locked_as_ours(true, &inherited), "an inherited entry"); // WHAT: refused. WHY: as above
@@ -315,9 +383,17 @@ mod tests {
         denied[0].allow = false; // WHAT: a deny where the system's allow was. WHY: not ours
         assert!(!locked_as_ours(true, &denied), "a deny entry"); // WHAT: refused. WHY: likewise
         assert_eq!(KEY_SDDL, "D:P(A;;FA;;;SY)", "what is set"); // WHAT: the SDDL. WHY: matches what is checked
-        assert!(locked_as_ours(true, &[entry(SYSTEM, 0xD01F_01FF)]), "the key store's own way of writing ours (run 15)"); // WHAT: passes. WHY: the same rights
-        assert_eq!(file_rights(0x8012_0089), READ, "GENERIC_READ read as FILE_GENERIC_READ"); // WHAT: mapped. WHY: below
-        assert_ne!(file_rights(0xC012_0089), READ, "GENERIC_WRITE adds rights"); // WHAT: more. WHY: never mistaken for read
+        assert!(
+            locked_as_ours(true, &[entry(SYSTEM, 0xD01F_01FF)]),
+            "the key store's own way of writing ours (run 15)"
+        ); // WHAT: passes. WHY: the same rights
+        assert_eq!(
+            file_rights(0x8012_0089),
+            READ,
+            "GENERIC_READ read as FILE_GENERIC_READ"
+        ); // WHAT: mapped. WHY: below
+        assert_ne!(file_rights(0xC012_0089), READ, "GENERIC_WRITE adds rights");
+        // WHAT: more. WHY: never mistaken for read
     }
 
     #[test]
@@ -329,24 +405,60 @@ mod tests {
 
     #[test]
     fn the_plan_imports_once_reuses_after_and_never_lets_the_cell_s_folder_replace_the_key() {
-        assert_eq!(plan(true, false, false, true), Ok(Plan::Import), "the first start after the move"); // WHAT: import. WHY: the pins are kept
-        assert_eq!(plan(false, false, false, false), Ok(Plan::Make), "a new office"); // WHAT: made. WHY: nothing to keep
+        assert_eq!(
+            plan(true, false, false, true),
+            Ok(Plan::Import),
+            "the first start after the move"
+        ); // WHAT: import. WHY: the pins are kept
+        assert_eq!(
+            plan(false, false, false, false),
+            Ok(Plan::Make),
+            "a new office"
+        ); // WHAT: made. WHY: nothing to keep
         assert_eq!(plan(false, true, true, true), Ok(Plan::Reuse), "a restart"); // WHAT: reused. WHY: the ordinary start
-        assert_eq!(plan(true, true, true, true), Ok(Plan::ReuseAndIgnorePfx), "a tls.pfx planted later"); // WHAT: the kept key. WHY: the cell can't swap the office's key
-        assert!(plan(false, true, false, true).is_err() && plan(true, false, true, false).is_err(), "half a pair stops the cell"); // WHAT: refused. WHY: never a silent new pin
-        assert!(plan(false, false, false, true).unwrap_err().contains("has served before"), "a lost key is never quietly replaced"); // WHAT: refused. WHY: the computers' pins
+        assert_eq!(
+            plan(true, true, true, true),
+            Ok(Plan::ReuseAndIgnorePfx),
+            "a tls.pfx planted later"
+        ); // WHAT: the kept key. WHY: the cell can't swap the office's key
+        assert!(
+            plan(false, true, false, true).is_err() && plan(true, false, true, false).is_err(),
+            "half a pair stops the cell"
+        ); // WHAT: refused. WHY: never a silent new pin
+        assert!(
+            plan(false, false, false, true)
+                .unwrap_err()
+                .contains("has served before"),
+            "a lost key is never quietly replaced"
+        ); // WHAT: refused. WHY: the computers' pins
     }
 
     #[test]
     fn key_names_are_plain_and_new_ones_unguessable() {
         let name = new_key_name([0xab; 16]); // WHAT: a new name. WHY: its form
-        assert_eq!(name, format!("{KEY_PREFIX}{}", "ab".repeat(16)), "prefix and 32 hex"); // WHAT: as made. WHY: plain
-        assert!(is_key_name(&name) && is_key_name("{3F2504E0-4F89-11D3-9A0C-0305E82C3301}") && is_key_name("te-1b2c_3.x"), "ours and Windows' own"); // WHAT: accepted. WHY: imported keys are named by Windows
+        assert_eq!(
+            name,
+            format!("{KEY_PREFIX}{}", "ab".repeat(16)),
+            "prefix and 32 hex"
+        ); // WHAT: as made. WHY: plain
+        assert!(
+            is_key_name(&name)
+                && is_key_name("{3F2504E0-4F89-11D3-9A0C-0305E82C3301}")
+                && is_key_name("te-1b2c_3.x"),
+            "ours and Windows' own"
+        ); // WHAT: accepted. WHY: imported keys are named by Windows
         for bad in ["", "a b", "a\"b", "..\\x", &"a".repeat(101)] {
             assert!(!is_key_name(bad), "{bad:?}"); // WHAT: refused. WHY: never on the command line
         }
-        assert!(cell_args(b"").is_err() && cell_args(&[0; CERTIFICATE_MOST + 1]).is_err(), "bad certificates refused"); // WHAT: refused. WHY: likewise
-        assert_eq!(cell_args(b"\x30\x00").unwrap(), vec!["--certificate", "MAA="], "the two words, no key"); // WHAT: the arguments. WHY: as CellOptions reads them
+        assert!(
+            cell_args(b"").is_err() && cell_args(&[0; CERTIFICATE_MOST + 1]).is_err(),
+            "bad certificates refused"
+        ); // WHAT: refused. WHY: likewise
+        assert_eq!(
+            cell_args(b"\x30\x00").unwrap(),
+            vec!["--certificate", "MAA="],
+            "the two words, no key"
+        ); // WHAT: the arguments. WHY: as CellOptions reads them
     }
 
     #[test]
@@ -364,15 +476,23 @@ mod tests {
 
     #[test]
     fn a_raw_signature_is_written_as_der_and_checks_out() {
-        use ring::signature::{EcdsaKeyPair, KeyPair as _, ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_FIXED_SIGNING};
+        use ring::signature::{
+            EcdsaKeyPair, KeyPair as _, ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_FIXED_SIGNING,
+        };
         let rng = ring::rand::SystemRandom::new(); // WHAT: randomness. WHY: a key and signatures
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap(); // WHAT: a P-256 key. WHY: signs r||s as CNG does
-        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap(); // WHAT: opened. WHY: below
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap(); // WHAT: opened. WHY: below
         for n in 0..50u8 {
             let message = [n; 40]; // WHAT: something to sign. WHY: many tries cover high bits and leading zeros
             let raw = key.sign(&rng, &message).unwrap(); // WHAT: r||s. WHY: the form CNG gives
             let der = der_signature(raw.as_ref()).unwrap(); // WHAT: as a certificate holds it. WHY: the conversion tested
-            ring::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, key.public_key().as_ref()).verify(&message, &der).unwrap(); // WHAT: checks out as DER. WHY: a client reads it so
+            ring::signature::UnparsedPublicKey::new(
+                &ECDSA_P256_SHA256_ASN1,
+                key.public_key().as_ref(),
+            )
+            .verify(&message, &der)
+            .unwrap(); // WHAT: checks out as DER. WHY: a client reads it so
         }
         assert!(der_signature(&[1; 63]).is_none(), "only 64 bytes"); // WHAT: refused. WHY: nothing else is P-256
     }
@@ -386,7 +506,10 @@ mod tests {
                 &self.1 // WHAT: the point. WHY: what rcgen writes
             }
             fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
-                let raw = self.0.sign(&ring::rand::SystemRandom::new(), msg).map_err(|_| rcgen::Error::RemoteKeyError)?; // WHAT: r||s. WHY: as CNG gives
+                let raw = self
+                    .0
+                    .sign(&ring::rand::SystemRandom::new(), msg)
+                    .map_err(|_| rcgen::Error::RemoteKeyError)?; // WHAT: r||s. WHY: as CNG gives
                 der_signature(raw.as_ref()).ok_or(rcgen::Error::RemoteKeyError) // WHAT: as DER. WHY: the product's conversion
             }
             fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
@@ -395,14 +518,27 @@ mod tests {
         }
         let rng = ring::rand::SystemRandom::new(); // WHAT: randomness. WHY: a key
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap(); // WHAT: a key. WHY: held apart
-        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap(); // WHAT: opened. WHY: below
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap(); // WHAT: opened. WHY: below
         let point = key.public_key().as_ref().to_vec(); // WHAT: its point. WHY: rcgen writes it
         let pair = rcgen::KeyPair::from_remote(Box::new(Held(key, point.clone()))).unwrap(); // WHAT: the remote key. WHY: as on Windows
-        let cert = certificate_params("LATCON-SERVER_1", time::OffsetDateTime::now_utc()).unwrap().self_signed(&pair).unwrap(); // WHAT: made. WHY: the new office's certificate
+        let cert = certificate_params("LATCON-SERVER_1", time::OffsetDateTime::now_utc())
+            .unwrap()
+            .self_signed(&pair)
+            .unwrap(); // WHAT: made. WHY: the new office's certificate
         let der = cert.der().to_vec(); // WHAT: its bytes. WHY: checked
-        assert!(der.windows(point.len()).any(|w| w == point.as_slice()), "it holds the held key's point"); // WHAT: the SPKI is the key's. WHY: the pin follows the key
-        assert!(der.windows(14).any(|w| w == b"Citadel Server"), "CN=Citadel Server"); // WHAT: the subject. WHY: as Citadel's
-        assert!(der.windows(14).any(|w| w == b"LATCON-SERVER1"), "the machine's name, cleaned"); // WHAT: the SAN. WHY: SafeName drops odd characters
+        assert!(
+            der.windows(point.len()).any(|w| w == point.as_slice()),
+            "it holds the held key's point"
+        ); // WHAT: the SPKI is the key's. WHY: the pin follows the key
+        assert!(
+            der.windows(14).any(|w| w == b"Citadel Server"),
+            "CN=Citadel Server"
+        ); // WHAT: the subject. WHY: as Citadel's
+        assert!(
+            der.windows(14).any(|w| w == b"LATCON-SERVER1"),
+            "the machine's name, cleaned"
+        ); // WHAT: the SAN. WHY: SafeName drops odd characters
         let parsed = rustls::pki_types::CertificateDer::from(der.clone()); // WHAT: as a TLS client sees it. WHY: it must parse
         assert!(!parsed.is_empty()); // WHAT: there. WHY: plain check
     }
@@ -410,19 +546,45 @@ mod tests {
     #[test]
     fn the_key_copies_are_forgotten_only_once_the_cell_has_served() {
         let n: u64 = rand::random(); // WHAT: a fresh name. WHY: tests run side by side
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-scratch").join(format!("forget-{n:016x}")); // WHAT: a scratch folder. WHY: never a shared one
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-scratch")
+            .join(format!("forget-{n:016x}")); // WHAT: a scratch folder. WHY: never a shared one
         let (home, old) = (root.join("home"), root.join("Citadel Server (moved)")); // WHAT: the service's folder and 1.0's renamed one. WHY: both hold a copy
         std::fs::create_dir_all(folder(&home)).unwrap(); // WHAT: the kept folder. WHY: below
         std::fs::create_dir_all(&old).unwrap(); // WHAT: 1.0's renamed folder. WHY: below
-        for (path, body) in [(folder(&home).join(PFX), "a"), (folder(&home).join("quarantine.pfx"), "b"), (old.join(PFX), "c"), (folder(&home).join(KEY_NAME_FILE), "k"), (folder(&home).join(CERTIFICATE_FILE), "c")] {
+        for (path, body) in [
+            (folder(&home).join(PFX), "a"),
+            (folder(&home).join("quarantine.pfx"), "b"),
+            (old.join(PFX), "c"),
+            (folder(&home).join(KEY_NAME_FILE), "k"),
+            (folder(&home).join(CERTIFICATE_FILE), "c"),
+        ] {
             std::fs::write(path, body).unwrap(); // WHAT: each file. WHY: below
         }
-        assert_eq!(key_copies(&home, Some(&old)).len(), 3, "three copies of the key, the name and certificate aside"); // WHAT: found. WHY: listed for the admin
-        assert!(forget_copies(&home, Some(&old), None).unwrap_err().contains("hasn't answered"), "refused before the cell has served"); // WHAT: refused. WHY: the only way back if the key were lost
-        assert_eq!(key_copies(&home, Some(&old)).len(), 3, "and nothing was removed"); // WHAT: kept. WHY: as above
+        assert_eq!(
+            key_copies(&home, Some(&old)).len(),
+            3,
+            "three copies of the key, the name and certificate aside"
+        ); // WHAT: found. WHY: listed for the admin
+        assert!(
+            forget_copies(&home, Some(&old), None)
+                .unwrap_err()
+                .contains("hasn't answered"),
+            "refused before the cell has served"
+        ); // WHAT: refused. WHY: the only way back if the key were lost
+        assert_eq!(
+            key_copies(&home, Some(&old)).len(),
+            3,
+            "and nothing was removed"
+        ); // WHAT: kept. WHY: as above
         let removed = forget_copies(&home, Some(&old), Some("2026-11-16T00:00:00Z")).unwrap(); // WHAT: after it served. WHY: allowed
         assert_eq!(removed.len(), 3, "every copy"); // WHAT: removed. WHY: the key lives only in Windows' store now
-        assert!(key_copies(&home, Some(&old)).is_empty() && folder(&home).join(KEY_NAME_FILE).is_file() && folder(&home).join(CERTIFICATE_FILE).is_file(), "the name and certificate stay"); // WHAT: only the copies went. WHY: the cell still needs those
+        assert!(
+            key_copies(&home, Some(&old)).is_empty()
+                && folder(&home).join(KEY_NAME_FILE).is_file()
+                && folder(&home).join(CERTIFICATE_FILE).is_file(),
+            "the name and certificate stay"
+        ); // WHAT: only the copies went. WHY: the cell still needs those
         let _ = std::fs::remove_dir_all(&root); // WHAT: tidied. WHY: a test leaves nothing
     }
 }

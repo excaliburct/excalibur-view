@@ -55,7 +55,17 @@ pub const FOLDER: &str = "citadel"; // WHAT: `citadel\`. WHY: §6a
 /// every start over it (found by the Windows end-to-end test, 2026-11-12).
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn pipe_name(install_id: &str) -> String {
-    let id: String = install_id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).take(64).collect(); // WHAT: letters, digits and dashes, 64 at most. WHY: the cell reads nothing else
+    let id: String = install_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(64)
+        .collect(); // WHAT: letters, digits and dashes, 64 at most. WHY: the cell reads nothing else
     format!("excalibur-office-{id}") // WHAT: the pipe's name, without `\\.\pipe\`. WHY: §6a; the argument the cell is given
 }
 
@@ -93,7 +103,12 @@ pub fn relay_pipe(random: [u8; 16]) -> String {
 /// The cell serves the pipe, letting only the system and its own SID in.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn relay_args(pipe: &str, cell_sid: &str) -> Vec<String> {
-    vec!["--relay".into(), pipe.into(), "--relay-sid".into(), cell_sid.into()] // WHAT: the four words. WHY: Citadel's CellOptions reads them
+    vec![
+        "--relay".into(),
+        pipe.into(),
+        "--relay-sid".into(),
+        cell_sid.into(),
+    ] // WHAT: the four words. WHY: Citadel's CellOptions reads them
 }
 
 /// One argument quoted the way Windows programs read their command line
@@ -161,7 +176,11 @@ pub struct Restarts {
 impl Restarts {
     /// The cell stopped at `at`: restart it, or give up.
     pub fn after_exit(&mut self, at: Instant) -> Next {
-        while self.made.front().is_some_and(|first| at.saturating_duration_since(*first) >= RESTART_WINDOW) {
+        while self
+            .made
+            .front()
+            .is_some_and(|first| at.saturating_duration_since(*first) >= RESTART_WINDOW)
+        {
             self.made.pop_front(); // WHAT: restarts older than ten minutes forgotten. WHY: the window slides
         }
         if self.made.len() >= MOST_RESTARTS {
@@ -177,7 +196,7 @@ impl Restarts {
 /// The cell as the supervisor last saw it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
-    Starting, // WHAT: started, not yet said hello. WHY: shown as looking
+    Starting,                    // WHAT: started, not yet said hello. WHY: shown as looking
     Running { version: String }, // WHAT: said hello with its version. WHY: shown as running
     NotAnswering, // WHAT: given up after too many restarts, or couldn't be started. WHY: §6a
     PipeTaken, // WHAT: another program holds the cell's pipe name. WHY: security review L4: an alarm, never a quiet restart
@@ -219,7 +238,9 @@ impl Watch {
     fn seen_at(&self, now: i64) -> Option<crate::citadel::Seen> {
         match self.get()? {
             State::Starting => None, // WHAT: no word yet. WHY: the look at its port, or "looking"
-            State::Running { .. } if crate::cellrelay::sign_trouble(now) => Some(crate::citadel::Seen::NotAnswering), // WHAT: running, but its key wouldn't sign lately. WHY: security review, 2026-11-16: no computer can connect, so it isn't serving
+            State::Running { .. } if crate::cellrelay::sign_trouble(now) => {
+                Some(crate::citadel::Seen::NotAnswering)
+            } // WHAT: running, but its key wouldn't sign lately. WHY: security review, 2026-11-16: no computer can connect, so it isn't serving
             State::Running { version } => Some(crate::citadel::Seen::Running { version }), // WHAT: running, its version. WHY: Fleet compares it with the shelf
             State::NotAnswering | State::Refused => Some(crate::citadel::Seen::NotAnswering), // WHAT: not answering: given up after restarts, or not started for an alarm an admin must act on. WHY: §6a; security review, 2026-11-16
             State::PipeTaken => Some(crate::citadel::Seen::PipeTaken), // WHAT: the pipe's name taken. WHY: shown as an alarm
@@ -248,7 +269,13 @@ pub const GIVE_UP_REST: Duration = Duration::from_secs(10 * 60); // WHAT: ten mi
 /// rested ten minutes, and tried again, `rounds` times in all (a real server
 /// passes `usize::MAX`). `sleep` and `now` are the clock, so a test runs it
 /// in no time. A pipe someone else holds stops it for good, as an alarm.
-pub fn supervise(launcher: &mut dyn Launcher, watch: &Watch, sleep: &dyn Fn(Duration), now: &dyn Fn() -> Instant, rounds: usize) {
+pub fn supervise(
+    launcher: &mut dyn Launcher,
+    watch: &Watch,
+    sleep: &dyn Fn(Duration),
+    now: &dyn Fn() -> Instant,
+    rounds: usize,
+) {
     let mut restarts = Restarts::default(); // WHAT: none yet. WHY: counted from the first stop
     let mut round = 1; // WHAT: the first round. WHY: counted against `rounds`
     loop {
@@ -269,7 +296,10 @@ pub fn supervise(launcher: &mut dyn Launcher, watch: &Watch, sleep: &dyn Fn(Dura
         }
         match restarts.after_exit(now()) {
             Next::RestartAfter(wait) => {
-                tracing::warn!("the Citadel cell stopped; starting it again in {} s", wait.as_secs()); // WHAT: said. WHY: an admin reading the log sees it
+                tracing::warn!(
+                    "the Citadel cell stopped; starting it again in {} s",
+                    wait.as_secs()
+                ); // WHAT: said. WHY: an admin reading the log sees it
                 sleep(wait); // WHAT: 5 s. WHY: §6a
             }
             Next::GiveUp => {
@@ -314,10 +344,19 @@ pub fn answer(line: &[u8], office: &dyn Office) -> String {
             Ok(Value::Object(asked)) => match asked.get("op").and_then(Value::as_str) {
                 Some("device") => match asked.get("id").and_then(Value::as_str) {
                     Some(id) => office.device(id), // WHAT: how this device stands. WHY: §6a
-                    None => refusal("no_id"), // WHAT: no id. WHY: nothing to look up
+                    None => refusal("no_id"),      // WHAT: no id. WHY: nothing to look up
                 },
-                Some("hello") => office.hello(asked.get("version").and_then(Value::as_str).unwrap_or_default()), // WHAT: the office and its parts. WHY: §6a
-                Some("migrate") => match asked.get("devices").cloned().map(serde_json::from_value::<Vec<crate::devices::Paired>>) {
+                Some("hello") => office.hello(
+                    asked
+                        .get("version")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                ), // WHAT: the office and its parts. WHY: §6a
+                Some("migrate") => match asked
+                    .get("devices")
+                    .cloned()
+                    .map(serde_json::from_value::<Vec<crate::devices::Paired>>)
+                {
                     Some(Ok(devices)) => office.migrate(&devices), // WHAT: the paired computers carried over. WHY: §6a
                     _ => refusal("bad_devices"), // WHAT: a list that doesn't read. WHY: nothing is half-carried
                 },
@@ -340,10 +379,15 @@ pub fn answer(line: &[u8], office: &dyn Office) -> String {
 /// # Errors
 ///
 /// When the pipe fails.
-pub fn serve_lines(reader: &mut dyn BufRead, writer: &mut dyn Write, office: &dyn Office) -> std::io::Result<()> {
+pub fn serve_lines(
+    reader: &mut dyn BufRead,
+    writer: &mut dyn Write,
+    office: &dyn Office,
+) -> std::io::Result<()> {
     loop {
         let mut line = Vec::new(); // WHAT: one request. WHY: read up to its line end
-        let read = std::io::Read::take(&mut *reader, (LONGEST_LINE + 2) as u64).read_until(b'\n', &mut line)?; // WHAT: at most 4 KiB and its line end. WHY: a cell sending without end can't fill memory
+        let read = std::io::Read::take(&mut *reader, (LONGEST_LINE + 2) as u64)
+            .read_until(b'\n', &mut line)?; // WHAT: at most 4 KiB and its line end. WHY: a cell sending without end can't fill memory
         if read == 0 {
             return Ok(()); // WHAT: closed. WHY: the cell stopped
         }
@@ -351,7 +395,11 @@ pub fn serve_lines(reader: &mut dyn BufRead, writer: &mut dyn Write, office: &dy
         while matches!(line.last(), Some(b'\n' | b'\r')) {
             line.pop(); // WHAT: the line end taken off. WHY: not part of the JSON
         }
-        let reply = if ended { answer(&line, office) } else { refusal("too_long").to_string() }; // WHAT: the answer, or a refusal for a line that never ended. WHY: §6a
+        let reply = if ended {
+            answer(&line, office)
+        } else {
+            refusal("too_long").to_string()
+        }; // WHAT: the answer, or a refusal for a line that never ended. WHY: §6a
         writer.write_all(reply.as_bytes())?; // WHAT: the answer line. WHY: exactly one per request
         writer.write_all(b"\n")?;
         writer.flush()?; // WHAT: sent now. WHY: the cell waits at most 2 s
@@ -372,13 +420,20 @@ impl<'a> Answering<'a> {
     /// The answers for a new connection from the cell.
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
     pub fn new(server: &'a crate::api::Server) -> Answering<'a> {
-        let reader = rusqlite::Connection::open_with_flags(server.config.database(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)
-            .ok()
-            .inspect(|c| {
-                let _ = c.busy_timeout(Duration::from_millis(500)); // WHAT: at most half a second waiting on a writer. WHY: well inside the cell's 2 s
-            })
-            .map(std::sync::Mutex::new); // WHAT: a read-only handle of its own. WHY: the server's shared connection may be busy with a big write
-        Answering { server, migrate_open: std::sync::atomic::AtomicBool::new(false), reader } // WHAT: closed until a hello opens it. WHY: security review M1
+        let reader = rusqlite::Connection::open_with_flags(
+            server.config.database(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .ok()
+        .inspect(|c| {
+            let _ = c.busy_timeout(Duration::from_millis(500)); // WHAT: at most half a second waiting on a writer. WHY: well inside the cell's 2 s
+        })
+        .map(std::sync::Mutex::new); // WHAT: a read-only handle of its own. WHY: the server's shared connection may be busy with a big write
+        Answering {
+            server,
+            migrate_open: std::sync::atomic::AtomicBool::new(false),
+            reader,
+        } // WHAT: closed until a hello opens it. WHY: security review M1
     }
 }
 
@@ -391,24 +446,37 @@ impl Office for Answering<'_> {
     }
 
     fn hello(&self, version: &str) -> Value {
-        let version = version.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')).take(32).collect::<String>(); // WHAT: a plain version, at most 32 characters. WHY: shown on /api/v1/office as it is
+        let version = version
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+            .take(32)
+            .collect::<String>(); // WHAT: a plain version, at most 32 characters. WHY: shown on /api/v1/office as it is
         self.server.cell.set(State::Running { version }); // WHAT: running, its version. WHY: /api/v1/office reports it
         if crate::devices::migration_pending(&self.server.store).unwrap_or(false) {
-            self.migrate_open.store(true, std::sync::atomic::Ordering::SeqCst); // WHAT: this connection may migrate, after its hello. WHY: no migrate has succeeded yet; a successful one, empty or not, seals it for good
+            self.migrate_open
+                .store(true, std::sync::atomic::Ordering::SeqCst); // WHAT: this connection may migrate, after its hello. WHY: no migrate has succeeded yet; a successful one, empty or not, seals it for good
         }
-        let modules: Vec<&str> = crate::office::licensed(self.server).iter().map(|m| m.name()).collect(); // WHAT: the licence's parts. WHY: §6a
+        let modules: Vec<&str> = crate::office::licensed(self.server)
+            .iter()
+            .map(|m| m.name())
+            .collect(); // WHAT: the licence's parts. WHY: §6a
         json!({ "ok": true, "office": crate::api::installation_name(self.server), "modules": modules })
     }
 
     fn migrate(&self, devices: &[crate::devices::Paired]) -> Value {
-        if !self.migrate_open.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        if !self
+            .migrate_open
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
             return refusal("migrate_sealed"); // WHAT: refused. WHY: security review M1: only the first connection after the first hello ever, and only once in it
         }
         match crate::devices::from_citadel(&self.server.store, devices) {
             Ok(Some(added)) => json!({ "ok": true, "added": added }), // WHAT: how many came in. WHY: §6a
             Ok(None) => refusal("already_migrated"), // WHAT: done before. WHY: §6a: sent once
             Err(e) => {
-                tracing::error!("the Citadel cell's paired computers could not be carried over: {e}"); // WHAT: said. WHY: the detail is for the log
+                tracing::error!(
+                    "the Citadel cell's paired computers could not be carried over: {e}"
+                ); // WHAT: said. WHY: the detail is for the log
                 refusal("server_error")
             }
         }
@@ -422,7 +490,8 @@ impl Office for Answering<'_> {
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn cell_sid(install_id: &str) -> String {
     use sha2::Digest;
-    let digest = sha2::Sha256::digest(format!("excalibur-office-citadel-cell/1\n{install_id}").as_bytes()); // WHAT: a digest of the label and the id. WHY: one SID per installation, the same every start
+    let digest =
+        sha2::Sha256::digest(format!("excalibur-office-citadel-cell/1\n{install_id}").as_bytes()); // WHAT: a digest of the label and the id. WHY: one SID per installation, the same every start
     let parts: Vec<String> = digest[..20]
         .chunks(4)
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]).to_string())
@@ -457,7 +526,14 @@ pub fn data_steps(folder: &Path) -> Vec<Vec<std::ffi::OsString>> {
     let os = |a: &str| std::ffi::OsString::from(a); // WHAT: one argument. WHY: icacls takes them as they are
     vec![
         vec![below, os("/reset"), os("/T"), os("/C"), os("/Q")], // WHAT: everything inside inherits. WHY: an entry written on a moved file goes
-        vec![whole, os("/setowner"), os("*S-1-5-18"), os("/T"), os("/C"), os("/Q")], // WHAT: the system owns it. WHY: nobody keeps an owner's right to change it back
+        vec![
+            whole,
+            os("/setowner"),
+            os("*S-1-5-18"),
+            os("/T"),
+            os("/C"),
+            os("/Q"),
+        ], // WHAT: the system owns it. WHY: nobody keeps an owner's right to change it back
     ]
 }
 
@@ -516,7 +592,13 @@ pub fn firewall_rule(program: &Path) -> Vec<String> {
 /// The `netsh` arguments that ask whether the cell's rule is there.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn firewall_rule_shown() -> Vec<String> {
-    vec!["advfirewall".into(), "firewall".into(), "show".into(), "rule".into(), format!("name={FIREWALL_RULE}")] // WHAT: shown by name. WHY: netsh exits 1 when there is no such rule
+    vec![
+        "advfirewall".into(),
+        "firewall".into(),
+        "show".into(),
+        "rule".into(),
+        format!("name={FIREWALL_RULE}"),
+    ] // WHAT: shown by name. WHY: netsh exits 1 when there is no such rule
 }
 
 /// The steps that take away 1.0's leftovers after a good move, each as a
@@ -525,8 +607,25 @@ pub fn firewall_rule_shown() -> Vec<String> {
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn old_leftover_steps() -> Vec<(&'static str, Vec<String>)> {
     vec![
-        ("schtasks.exe", vec!["/Delete".into(), "/F".into(), "/TN".into(), OLD_UPDATE_TASK.into()]), // WHAT: the nightly update task gone. WHY: high 5
-        ("netsh.exe", vec!["advfirewall".into(), "firewall".into(), "delete".into(), "rule".into(), format!("name={OLD_FIREWALL_RULE}")]), // WHAT: 1.0's firewall rule gone. WHY: critical 2: only the cell's own rule opens 47110
+        (
+            "schtasks.exe",
+            vec![
+                "/Delete".into(),
+                "/F".into(),
+                "/TN".into(),
+                OLD_UPDATE_TASK.into(),
+            ],
+        ), // WHAT: the nightly update task gone. WHY: high 5
+        (
+            "netsh.exe",
+            vec![
+                "advfirewall".into(),
+                "firewall".into(),
+                "delete".into(),
+                "rule".into(),
+                format!("name={OLD_FIREWALL_RULE}"),
+            ],
+        ), // WHAT: 1.0's firewall rule gone. WHY: critical 2: only the cell's own rule opens 47110
     ]
 }
 
@@ -545,16 +644,22 @@ pub fn settings_file(data: &Path) -> PathBuf {
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn settings_with_office_key(text: Option<&str>, key: Option<&str>) -> String {
     use sha2::{Digest, Sha256};
-    let mut settings = text.and_then(|t| serde_json::from_str::<serde_json::Map<String, Value>>(t).ok()).unwrap_or_default(); // WHAT: the settings as they are, or none. WHY: only the key is changed
+    let mut settings = text
+        .and_then(|t| serde_json::from_str::<serde_json::Map<String, Value>>(t).ok())
+        .unwrap_or_default(); // WHAT: the settings as they are, or none. WHY: only the key is changed
     match key {
         Some(key) => {
-            settings.insert("fleetKeySha256".into(), Value::String(hub::update::hex(&Sha256::digest(key.as_bytes())))); // WHAT: the Office Server's key, as Citadel keeps one. WHY: only the Office Server's maintenance key opens the cell's admin routes
+            settings.insert(
+                "fleetKeySha256".into(),
+                Value::String(hub::update::hex(&Sha256::digest(key.as_bytes()))),
+            ); // WHAT: the Office Server's key, as Citadel keeps one. WHY: only the Office Server's maintenance key opens the cell's admin routes
         }
         None => {
             settings.remove("fleetKeySha256"); // WHAT: no key at all. WHY: a key set on 1.0 never opens the cell; Citadel then answers 503 not configured
         }
     }
-    serde_json::to_string_pretty(&Value::Object(settings)).unwrap_or_else(|_| "{}".into()) // WHAT: written as Citadel writes it. WHY: it reads it strictly
+    serde_json::to_string_pretty(&Value::Object(settings)).unwrap_or_else(|_| "{}".into())
+    // WHAT: written as Citadel writes it. WHY: it reads it strictly
 }
 
 /// Writes the Office Server's maintenance key into the cell's settings,
@@ -595,11 +700,19 @@ pub fn give_the_cell_the_office_key(data: &Path, key: Option<&str>) -> std::io::
             Err(e) => return Err(e), // WHAT: can't be looked at. WHY: never guessed
         }
     }
-    let read = |p: &Path| std::fs::read_to_string(p).ok().filter(|t| serde_json::from_str::<serde_json::Map<String, Value>>(t).is_ok()); // WHAT: a copy that reads as settings. WHY: the base for the new one
+    let read = |p: &Path| {
+        std::fs::read_to_string(p)
+            .ok()
+            .filter(|t| serde_json::from_str::<serde_json::Map<String, Value>>(t).is_ok())
+    }; // WHAT: a copy that reads as settings. WHY: the base for the new one
     let base = there.iter().find_map(|p| read(p)); // WHAT: the settings as they are, the file first. WHY: everything but the key kept
     let text = settings_with_office_key(base.as_deref(), key); // WHAT: with the office's key. WHY: as above
     for path in std::iter::once(&file).chain(there.iter().filter(|p| **p == previous)) {
-        let part = state.join(format!("settings.office-{}-{}", std::process::id(), rand::random::<u32>())); // WHAT: a new name beside it, this run's own. WHY: create_new never opens what is already there
+        let part = state.join(format!(
+            "settings.office-{}-{}",
+            std::process::id(),
+            rand::random::<u32>()
+        )); // WHAT: a new name beside it, this run's own. WHY: create_new never opens what is already there
         write_new(&part, text.as_bytes())?; // WHAT: written whole, new. WHY: never through a link
         if let Err(e) = std::fs::rename(&part, path) {
             let _ = std::fs::remove_file(&part); // WHAT: the copy gone. WHY: never a stray file
@@ -611,7 +724,8 @@ pub fn give_the_cell_the_office_key(data: &Path, key: Option<&str>) -> std::io::
 
 /// The refusal for a link where a plain folder or file must be.
 fn refused(path: &Path) -> std::io::Error {
-    std::io::Error::other(format!("{} is a link or junction, not a plain folder or file, so the cell's settings were not written and the cell was not started", path.display())) // WHAT: said. WHY: the alarm names it
+    std::io::Error::other(format!("{} is a link or junction, not a plain folder or file, so the cell's settings were not written and the cell was not started", path.display()))
+    // WHAT: said. WHY: the alarm names it
 }
 
 /// Whether metadata (never followed) is a plain file: not a link, and on
@@ -695,7 +809,8 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// plant a DLL for it to load.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn extract_folder(home: &Path, for_the_cell: bool) -> PathBuf {
-    home.join("dotnet-extract").join(if for_the_cell { "cell" } else { "move" }) // WHAT: the two folders. WHY: review low 3
+    home.join("dotnet-extract")
+        .join(if for_the_cell { "cell" } else { "move" }) // WHAT: the two folders. WHY: review low 3
 }
 
 /// The variable that points .NET's single-file bundle at that folder.
@@ -742,12 +857,19 @@ pub fn extract_sddl(cell_sid: &str) -> String {
 /// and a zero after the last) from this process's own environment, with
 /// `name` set to `value` in place of any it had.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
-pub fn environment_block(vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>, name: &str, value: &std::ffi::OsStr) -> Vec<std::ffi::OsString> {
-    let mut out: Vec<std::ffi::OsString> = vars.filter(|(k, _)| !k.to_string_lossy().eq_ignore_ascii_case(name)).map(|(mut k, v)| {
-        k.push("="); // WHAT: name=. WHY: the block's form
-        k.push(v); // WHAT: its value. WHY: likewise
-        k
-    }).collect(); // WHAT: every variable but `name`. WHY: Windows names are matched without case, so an older one never wins
+pub fn environment_block(
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    name: &str,
+    value: &std::ffi::OsStr,
+) -> Vec<std::ffi::OsString> {
+    let mut out: Vec<std::ffi::OsString> = vars
+        .filter(|(k, _)| !k.to_string_lossy().eq_ignore_ascii_case(name))
+        .map(|(mut k, v)| {
+            k.push("="); // WHAT: name=. WHY: the block's form
+            k.push(v); // WHAT: its value. WHY: likewise
+            k
+        })
+        .collect(); // WHAT: every variable but `name`. WHY: Windows names are matched without case, so an older one never wins
     let mut set = std::ffi::OsString::from(name); // WHAT: the variable. WHY: added
     set.push("="); // WHAT: name=. WHY: the block's form
     set.push(value); // WHAT: its value. WHY: the folder
@@ -770,11 +892,11 @@ pub fn end_for_update() -> bool {
 }
 
 #[cfg(windows)]
-pub mod windows;
+mod relaywin;
 #[cfg(windows)]
 mod tlskey; // WHAT: the cell's TLS key in Windows' key store. WHY: §6b; crate::cellkey decides, this hands it to Windows
 #[cfg(windows)]
-mod relaywin; // WHAT: the 47110 listener and the cell's relay pipe. WHY: crate::cellrelay decides, this hands it to Windows
+pub mod windows; // WHAT: the 47110 listener and the cell's relay pipe. WHY: crate::cellrelay decides, this hands it to Windows
 
 /// Starts supervising the cell, when the licence lists it and its program is
 /// there. Windows only; elsewhere there is no cell.
@@ -791,36 +913,98 @@ mod tests {
     #[test]
     fn the_cell_unpacks_into_its_own_folder_never_windows_temp() {
         let home = Path::new(r"C:\ProgramData\Excalibur Hyperview\Server"); // WHAT: the service's folder. WHY: locked to the system and administrators
-        assert!(super::extract_folder(home, true).starts_with(home) && super::extract_folder(home, false).starts_with(home), "inside the service's folder"); // WHAT: inside. WHY: review low 3
-        assert_ne!(super::extract_folder(home, true), super::extract_folder(home, false), "the cell's and the move's apart"); // WHAT: apart. WHY: only the cell's grants the cell
-        let vars = vec![("Path".into(), "C:\\Windows".into()), ("dotnet_bundle_extract_base_dir".into(), r"C:\Windows\Temp".into())].into_iter(); // WHAT: an environment that already names Windows' temp, in other case. WHY: never kept
-        let block = super::environment_block(vars, super::EXTRACT_VARIABLE, std::ffi::OsStr::new(r"C:\x\cell")); // WHAT: the block. WHY: passed to CreateProcess
-        let texts: Vec<String> = block.iter().map(|v| v.to_string_lossy().into_owned()).collect(); // WHAT: as text. WHY: compared
-        assert!(texts.contains(&format!(r"{}=C:\x\cell", super::EXTRACT_VARIABLE)), "{texts:?}"); // WHAT: set. WHY: the folder
-        assert!(!texts.iter().any(|t| t.to_ascii_lowercase().contains("windows\\temp")), "the old value is gone: {texts:?}"); // WHAT: replaced. WHY: never Windows' temp
-        assert!(texts.iter().any(|t| t.starts_with("Path=")), "everything else kept"); // WHAT: kept. WHY: the cell needs its environment
-        assert_eq!(super::token_default_sddl("S-1-5-80-1"), "D:(A;;GA;;;SY)(A;;GA;;;S-1-5-80-1)", "what the cell makes is the system's and its own"); // WHAT: its token's default DACL. WHY: it must open its own process
-        assert_eq!(super::desktop_sddl("S-1-5-80-1"), "D:P(A;;GA;;;SY)(A;;GA;;;S-1-5-80-1)", "the cell's desktop is the system's and the cell's alone"); // WHAT: its desktop. WHY: a restricted token can't use the service's own
-        assert_eq!(super::desktop_name(42), ("ExcaliburOfficeCell-42".to_string(), "ExcaliburOfficeCell-42\\Default".to_string()), "station\\desktop, one per server process"); // WHAT: the names. WHY: lpDesktop's form
-        assert_eq!(super::extract_sddl("S-1-5-80-1"), "D:(A;OICI;0x1301bf;;;S-1-5-80-1)", "the cell may use its own, beside what it inherits"); // WHAT: granted. WHY: it unpacks there
+        assert!(
+            super::extract_folder(home, true).starts_with(home)
+                && super::extract_folder(home, false).starts_with(home),
+            "inside the service's folder"
+        ); // WHAT: inside. WHY: review low 3
+        assert_ne!(
+            super::extract_folder(home, true),
+            super::extract_folder(home, false),
+            "the cell's and the move's apart"
+        ); // WHAT: apart. WHY: only the cell's grants the cell
+        let vars = vec![
+            ("Path".into(), "C:\\Windows".into()),
+            (
+                "dotnet_bundle_extract_base_dir".into(),
+                r"C:\Windows\Temp".into(),
+            ),
+        ]
+        .into_iter(); // WHAT: an environment that already names Windows' temp, in other case. WHY: never kept
+        let block = super::environment_block(
+            vars,
+            super::EXTRACT_VARIABLE,
+            std::ffi::OsStr::new(r"C:\x\cell"),
+        ); // WHAT: the block. WHY: passed to CreateProcess
+        let texts: Vec<String> = block
+            .iter()
+            .map(|v| v.to_string_lossy().into_owned())
+            .collect(); // WHAT: as text. WHY: compared
+        assert!(
+            texts.contains(&format!(r"{}=C:\x\cell", super::EXTRACT_VARIABLE)),
+            "{texts:?}"
+        ); // WHAT: set. WHY: the folder
+        assert!(
+            !texts
+                .iter()
+                .any(|t| t.to_ascii_lowercase().contains("windows\\temp")),
+            "the old value is gone: {texts:?}"
+        ); // WHAT: replaced. WHY: never Windows' temp
+        assert!(
+            texts.iter().any(|t| t.starts_with("Path=")),
+            "everything else kept"
+        ); // WHAT: kept. WHY: the cell needs its environment
+        assert_eq!(
+            super::token_default_sddl("S-1-5-80-1"),
+            "D:(A;;GA;;;SY)(A;;GA;;;S-1-5-80-1)",
+            "what the cell makes is the system's and its own"
+        ); // WHAT: its token's default DACL. WHY: it must open its own process
+        assert_eq!(
+            super::desktop_sddl("S-1-5-80-1"),
+            "D:P(A;;GA;;;SY)(A;;GA;;;S-1-5-80-1)",
+            "the cell's desktop is the system's and the cell's alone"
+        ); // WHAT: its desktop. WHY: a restricted token can't use the service's own
+        assert_eq!(
+            super::desktop_name(42),
+            (
+                "ExcaliburOfficeCell-42".to_string(),
+                "ExcaliburOfficeCell-42\\Default".to_string()
+            ),
+            "station\\desktop, one per server process"
+        ); // WHAT: the names. WHY: lpDesktop's form
+        assert_eq!(
+            super::extract_sddl("S-1-5-80-1"),
+            "D:(A;OICI;0x1301bf;;;S-1-5-80-1)",
+            "the cell may use its own, beside what it inherits"
+        ); // WHAT: granted. WHY: it unpacks there
     }
 
     #[test]
     fn a_maintenance_key_from_1_0_never_opens_the_cell() {
         let old = r#"{"port":47110,"copyTo":"D:\\Backups","fleetKeySha256":"1111111111111111111111111111111111111111111111111111111111111111","minFreeBytes":5}"#; // WHAT: 1.0's settings, moved in, with 1.0's key. WHY: the case asked about
-        let mine: serde_json::Value = serde_json::from_str(&super::settings_with_office_key(Some(old), Some("office-key"))).unwrap(); // WHAT: rewritten with the Office Server's key. WHY: the cell's admin routes open only to it
-        let want = { use sha2::Digest; hub::update::hex(&sha2::Sha256::digest(b"office-key")) }; // WHAT: the SHA-256 of the office's key. WHY: as Citadel keeps one
+        let mine: serde_json::Value = serde_json::from_str(&super::settings_with_office_key(
+            Some(old),
+            Some("office-key"),
+        ))
+        .unwrap(); // WHAT: rewritten with the Office Server's key. WHY: the cell's admin routes open only to it
+        let want = {
+            use sha2::Digest;
+            hub::update::hex(&sha2::Sha256::digest(b"office-key"))
+        }; // WHAT: the SHA-256 of the office's key. WHY: as Citadel keeps one
         assert_eq!(mine["fleetKeySha256"], want.as_str(), "the office's key"); // WHAT: the office's. WHY: never 1.0's
         assert_eq!(mine["port"], 47110); // WHAT: kept. WHY: only the key changes
         assert_eq!(mine["copyTo"], r"D:\Backups"); // WHAT: kept. WHY: likewise
-        let none: serde_json::Value = serde_json::from_str(&super::settings_with_office_key(Some(old), None)).unwrap(); // WHAT: an Office Server with no key. WHY: then the cell has none
+        let none: serde_json::Value =
+            serde_json::from_str(&super::settings_with_office_key(Some(old), None)).unwrap(); // WHAT: an Office Server with no key. WHY: then the cell has none
         assert!(none.get("fleetKeySha256").is_none(), "1.0's key removed"); // WHAT: gone. WHY: never 1.0's
     }
 
     #[test]
     fn the_office_key_is_written_to_the_cell_s_settings_and_its_fallback_copy() {
         let n: u64 = rand::random(); // WHAT: a fresh name. WHY: tests run side by side
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-scratch").join(format!("cellkey-{n:016x}")); // WHAT: a cell's data folder. WHY: never a shared temporary folder
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-scratch")
+            .join(format!("cellkey-{n:016x}")); // WHAT: a cell's data folder. WHY: never a shared temporary folder
         std::fs::create_dir_all(data.join("state")).unwrap(); // WHAT: its state folder. WHY: the settings are there
         let old = r#"{"port":47110,"fleetKeySha256":"1111111111111111111111111111111111111111111111111111111111111111"}"#; // WHAT: 1.0's settings. WHY: moved in
         std::fs::write(super::settings_file(&data), old).unwrap(); // WHAT: the file. WHY: rewritten
@@ -828,25 +1012,50 @@ mod tests {
         super::give_the_cell_the_office_key(&data, Some("office-key")).unwrap(); // WHAT: rewritten. WHY: before the cell starts
         for name in ["settings.json", "settings.json.previous"] {
             let text = std::fs::read_to_string(data.join("state").join(name)).unwrap(); // WHAT: each copy. WHY: both are read by Citadel
-            assert!(!text.contains("1111111111"), "{name} no longer holds 1.0's key"); // WHAT: gone. WHY: only the office's key
+            assert!(
+                !text.contains("1111111111"),
+                "{name} no longer holds 1.0's key"
+            ); // WHAT: gone. WHY: only the office's key
         }
         let _ = std::fs::remove_dir_all(&data); // WHAT: tidied. WHY: a test leaves nothing
     }
 
     #[test]
     fn the_cell_s_firewall_rule_is_tcp_47110_for_its_program_on_the_office_network_only() {
-        let rule = super::firewall_rule(Path::new(r"C:\ProgramData\Excalibur Hyperview\Server\citadel\Citadel Server.exe")); // WHAT: the rule for the installed cell. WHY: as added at install and at the cell's first start
-        for word in ["dir=in", "action=allow", "protocol=TCP", "localport=47110", "profile=any", "remoteip=localsubnet", r"program=C:\ProgramData\Excalibur Hyperview\Server\citadel\Citadel Server.exe"] {
+        let rule = super::firewall_rule(Path::new(
+            r"C:\ProgramData\Excalibur Hyperview\Server\citadel\Citadel Server.exe",
+        )); // WHAT: the rule for the installed cell. WHY: as added at install and at the cell's first start
+        for word in [
+            "dir=in",
+            "action=allow",
+            "protocol=TCP",
+            "localport=47110",
+            "profile=any",
+            "remoteip=localsubnet",
+            r"program=C:\ProgramData\Excalibur Hyperview\Server\citadel\Citadel Server.exe",
+        ] {
             assert!(rule.iter().any(|a| a == word), "{word} in {rule:?}"); // WHAT: each part. WHY: the same scope as 8714, and for the cell's program only
         }
-        assert!(super::firewall_rule_shown().last().unwrap().ends_with(super::FIREWALL_RULE)); // WHAT: asked by the same name. WHY: added only when missing
+        assert!(super::firewall_rule_shown()
+            .last()
+            .unwrap()
+            .ends_with(super::FIREWALL_RULE)); // WHAT: asked by the same name. WHY: added only when missing
     }
 
     #[test]
     fn the_1_0_leftovers_are_its_update_task_and_its_firewall_rule() {
         let steps = super::old_leftover_steps(); // WHAT: the steps. WHY: run after a good move
-        assert!(steps.iter().any(|(tool, args)| *tool == "schtasks.exe" && args.iter().any(|a| a == "Citadel Server updates")), "the 03:30 task"); // WHAT: the task. WHY: high 5
-        assert!(steps.iter().any(|(tool, args)| *tool == "netsh.exe" && args.iter().any(|a| a == "name=Citadel Server") && args.iter().any(|a| a == "delete")), "1.0's rule"); // WHAT: the rule. WHY: likewise
+        assert!(
+            steps.iter().any(|(tool, args)| *tool == "schtasks.exe"
+                && args.iter().any(|a| a == "Citadel Server updates")),
+            "the 03:30 task"
+        ); // WHAT: the task. WHY: high 5
+        assert!(
+            steps.iter().any(|(tool, args)| *tool == "netsh.exe"
+                && args.iter().any(|a| a == "name=Citadel Server")
+                && args.iter().any(|a| a == "delete")),
+            "1.0's rule"
+        ); // WHAT: the rule. WHY: likewise
     }
     use super::*;
     use std::cell::RefCell;
@@ -870,43 +1079,73 @@ mod tests {
             json!({"ok":true,"office":"LatCon","modules":["view","citadel"]})
         }
         fn migrate(&self, devices: &[crate::devices::Paired]) -> Value {
-            self.asked.borrow_mut().push(format!("migrate {}", devices.len()));
+            self.asked
+                .borrow_mut()
+                .push(format!("migrate {}", devices.len()));
             json!({"ok":true,"added":devices.len()})
         }
     }
 
     fn fixed() -> Fixed {
-        Fixed { asked: RefCell::new(Vec::new()) }
+        Fixed {
+            asked: RefCell::new(Vec::new()),
+        }
     }
 
     #[test]
     fn each_message_is_answered_as_the_contract_says() {
         let office = fixed();
         let id = "a".repeat(32);
-        let approved: Value = serde_json::from_str(&answer(format!(r#"{{"op":"device","id":"{id}"}}"#).as_bytes(), &office)).unwrap();
+        let approved: Value = serde_json::from_str(&answer(
+            format!(r#"{{"op":"device","id":"{id}"}}"#).as_bytes(),
+            &office,
+        ))
+        .unwrap();
         assert_eq!(approved["state"], "approved");
         assert_eq!(approved["machine"], "DANA-LAPTOP");
-        let unknown: Value = serde_json::from_str(&answer(br#"{"op":"device","id":"bbbb"}"#, &office)).unwrap();
+        let unknown: Value =
+            serde_json::from_str(&answer(br#"{"op":"device","id":"bbbb"}"#, &office)).unwrap();
         assert_eq!(unknown, json!({"state":"unknown"}));
-        let hello: Value = serde_json::from_str(&answer(br#"{"op":"hello","version":"1.1.0"}"#, &office)).unwrap();
+        let hello: Value =
+            serde_json::from_str(&answer(br#"{"op":"hello","version":"1.1.0"}"#, &office)).unwrap();
         assert_eq!(hello["ok"], true);
         assert_eq!(hello["modules"], json!(["view", "citadel"]));
         let migrated: Value = serde_json::from_str(&answer(br#"{"op":"migrate","devices":[{"public_key":"x","name":"Dana","machine":"PC","paired_at":"2026-01-01T00:00:00Z","paired_by":"Mark"}]}"#, &office)).unwrap();
         assert_eq!(migrated, json!({"ok":true,"added":1}));
-        assert_eq!(*office.asked.borrow(), vec![format!("device {id}"), "device bbbb".to_string(), "hello 1.1.0".to_string(), "migrate 1".to_string()]);
+        assert_eq!(
+            *office.asked.borrow(),
+            vec![
+                format!("device {id}"),
+                "device bbbb".to_string(),
+                "hello 1.1.0".to_string(),
+                "migrate 1".to_string()
+            ]
+        );
     }
 
     #[test]
     fn anything_else_gets_one_refusal_line() {
         let office = fixed();
-        for bad in [&b"not json"[..], b"[1,2]", br#"{"op":"delete"}"#, br#"{"op":"device"}"#, br#"{"op":"migrate","devices":7}"#] {
+        for bad in [
+            &b"not json"[..],
+            b"[1,2]",
+            br#"{"op":"delete"}"#,
+            br#"{"op":"device"}"#,
+            br#"{"op":"migrate","devices":7}"#,
+        ] {
             let said: Value = serde_json::from_str(&answer(bad, &office)).unwrap();
             assert_eq!(said["ok"], false, "{}", String::from_utf8_lossy(bad));
         }
-        let long = format!(r#"{{"op":"hello","version":"{}"}}"#, "1".repeat(LONGEST_LINE));
+        let long = format!(
+            r#"{{"op":"hello","version":"{}"}}"#,
+            "1".repeat(LONGEST_LINE)
+        );
         let said: Value = serde_json::from_str(&answer(long.as_bytes(), &office)).unwrap();
         assert_eq!(said["error"], "too_long");
-        assert!(office.asked.borrow().is_empty(), "nothing bad reached the office");
+        assert!(
+            office.asked.borrow().is_empty(),
+            "nothing bad reached the office"
+        );
     }
 
     #[test]
@@ -918,26 +1157,58 @@ mod tests {
         let mut written = Vec::new();
         serve_lines(&mut reader, &mut written, &office).unwrap();
         let lines: Vec<&str> = std::str::from_utf8(&written).unwrap().lines().collect();
-        assert_eq!(lines.len(), 3, "two answers and the refusal, then the connection ended: {lines:?}");
+        assert_eq!(
+            lines.len(),
+            3,
+            "two answers and the refusal, then the connection ended: {lines:?}"
+        );
         assert!(lines[0].contains("approved"));
         assert!(lines[1].contains("\"ok\":true"));
         assert!(lines[2].contains("too_long"));
-        assert_eq!(office.asked.borrow().len(), 2, "the line after the long one was never read");
+        assert_eq!(
+            office.asked.borrow().len(),
+            2,
+            "the line after the long one was never read"
+        );
     }
 
     #[test]
     fn the_cell_is_started_exactly_as_the_contract_writes_it() {
-        let (program, args) = command(Path::new(r"C:\Program Files\Excalibur Office"), "inst_1", Path::new(r"C:\ProgramData\Excalibur Office\citadel"));
+        let (program, args) = command(
+            Path::new(r"C:\Program Files\Excalibur Office"),
+            "inst_1",
+            Path::new(r"C:\ProgramData\Excalibur Office\citadel"),
+        );
         let line = command_line(&program, &args);
-        assert!(line.starts_with('"') && line.contains("Citadel Server.exe\""), "{line}");
+        assert!(
+            line.starts_with('"') && line.contains("Citadel Server.exe\""),
+            "{line}"
+        );
         assert!(line.ends_with(r#" --cell --pipe excalibur-office-inst-1 --data "C:\ProgramData\Excalibur Office\citadel""#), "{line}"); // WHAT: no port. WHY: the Office Server answers 47110
         let relay = relay_pipe([0xab; 16]); // WHAT: a relay pipe's name. WHY: its form
-        assert_eq!(relay, format!("excalibur-cell-relay-{}", "ab".repeat(16)), "unguessable, and never the control pipe"); // WHAT: as made. WHY: below
-        assert!(!relay.starts_with("excalibur-office-"), "not the control pipe's prefix"); // WHAT: apart. WHY: the cell refuses a relay name that is its control pipe
-        assert_eq!(relay_args("r", "S-1-5-80-1"), vec!["--relay", "r", "--relay-sid", "S-1-5-80-1"], "the relay's arguments"); // WHAT: as CellOptions reads them. WHY: below
+        assert_eq!(
+            relay,
+            format!("excalibur-cell-relay-{}", "ab".repeat(16)),
+            "unguessable, and never the control pipe"
+        ); // WHAT: as made. WHY: below
+        assert!(
+            !relay.starts_with("excalibur-office-"),
+            "not the control pipe's prefix"
+        ); // WHAT: apart. WHY: the cell refuses a relay name that is its control pipe
+        assert_eq!(
+            relay_args("r", "S-1-5-80-1"),
+            vec!["--relay", "r", "--relay-sid", "S-1-5-80-1"],
+            "the relay's arguments"
+        ); // WHAT: as CellOptions reads them. WHY: below
         let real = pipe_name(&crate::api::fresh_id("inst")); // WHAT: the pipe for a real installation id. WHY: inst_<hex> has an underscore
         let id = real.strip_prefix("excalibur-office-").unwrap_or_default(); // WHAT: the id part. WHY: checked as the cell checks it
-        assert!(real.len() > 17 && real.len() <= 81 && !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'), "the cell's own rule (CellOptions.IsPipeName) takes {real}"); // WHAT: what the cell accepts. WHY: it refused every start with the underscore
+        assert!(
+            real.len() > 17
+                && real.len() <= 81
+                && !id.is_empty()
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
+            "the cell's own rule (CellOptions.IsPipeName) takes {real}"
+        ); // WHAT: what the cell accepts. WHY: it refused every start with the underscore
         assert_eq!(quoted(r"a\b"), r"a\b");
         assert_eq!(quoted(r#"a "b""#), r#""a \"b\"""#);
         assert_eq!(quoted(r"C:\a b\"), r#""C:\a b\\""#);
@@ -949,7 +1220,10 @@ mod tests {
         use hub::license::Module;
         assert!(should_start(&[Module::View, Module::Citadel], true));
         assert!(!should_start(&[Module::View], true), "not licensed");
-        assert!(!should_start(&[Module::View, Module::Citadel], false), "no program");
+        assert!(
+            !should_start(&[Module::View, Module::Citadel], false),
+            "no program"
+        );
     }
 
     #[test]
@@ -957,14 +1231,29 @@ mod tests {
         let mut restarts = Restarts::default();
         let start = Instant::now();
         for i in 0..5 {
-            assert_eq!(restarts.after_exit(start + Duration::from_secs(i * 10)), Next::RestartAfter(RESTART_AFTER), "restart {i}");
+            assert_eq!(
+                restarts.after_exit(start + Duration::from_secs(i * 10)),
+                Next::RestartAfter(RESTART_AFTER),
+                "restart {i}"
+            );
         }
-        assert_eq!(restarts.after_exit(start + Duration::from_secs(60)), Next::GiveUp, "the sixth stop inside ten minutes");
+        assert_eq!(
+            restarts.after_exit(start + Duration::from_secs(60)),
+            Next::GiveUp,
+            "the sixth stop inside ten minutes"
+        );
         let mut later = Restarts::default();
         for i in 0..5 {
-            assert_eq!(later.after_exit(start + Duration::from_secs(i * 200)), Next::RestartAfter(RESTART_AFTER));
+            assert_eq!(
+                later.after_exit(start + Duration::from_secs(i * 200)),
+                Next::RestartAfter(RESTART_AFTER)
+            );
         }
-        assert_eq!(later.after_exit(start + Duration::from_secs(1000)), Next::RestartAfter(RESTART_AFTER), "the first restart has left the window");
+        assert_eq!(
+            later.after_exit(start + Duration::from_secs(1000)),
+            Next::RestartAfter(RESTART_AFTER),
+            "the first restart has left the window"
+        );
     }
 
     /// A cell that stops as soon as it starts.
@@ -999,7 +1288,10 @@ mod tests {
         let mut cell = Squatted { starts: 0 };
         let start = Instant::now();
         supervise(&mut cell, &watch, &|_| {}, &|| start, 3);
-        assert_eq!(cell.starts, 1, "never tried again on a name someone else holds");
+        assert_eq!(
+            cell.starts, 1,
+            "never tried again on a name someone else holds"
+        );
         assert_eq!(watch.get(), Some(State::PipeTaken));
         assert_eq!(watch.seen().map(|s| s.state()), Some("pipe-taken"));
     }
@@ -1012,7 +1304,10 @@ mod tests {
     impl Launcher for KeyStuck {
         fn start(&mut self) -> std::io::Result<()> {
             self.starts += 1; // WHAT: counted. WHY: once only
-            Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, crate::cellkey::PFX_STUCK)) // WHAT: as tlskey refuses it. WHY: below
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                crate::cellkey::PFX_STUCK,
+            )) // WHAT: as tlskey refuses it. WHY: below
         }
         fn wait(&mut self) {}
     }
@@ -1025,16 +1320,32 @@ mod tests {
         supervise(&mut cell, &watch, &|_| {}, &|| start, 3); // WHAT: supervised. WHY: under test
         assert_eq!(cell.starts, 1, "never retried: an admin must act"); // WHAT: once. WHY: security review, 2026-11-16
         assert_eq!(watch.get(), Some(State::Refused)); // WHAT: refused. WHY: kept
-        assert_eq!(watch.seen().map(|s| s.state()), Some("not-answering"), "shown on /api/v1/office"); // WHAT: not answering. WHY: as above
+        assert_eq!(
+            watch.seen().map(|s| s.state()),
+            Some("not-answering"),
+            "shown on /api/v1/office"
+        ); // WHAT: not answering. WHY: as above
     }
 
     #[test]
     fn a_running_cell_whose_key_would_not_sign_shows_as_not_serving() {
         let watch = Watch::default(); // WHAT: the supervisor's word. WHY: below
-        watch.set(State::Running { version: "1.1.7".into() }); // WHAT: running. WHY: below
+        watch.set(State::Running {
+            version: "1.1.7".into(),
+        }); // WHAT: running. WHY: below
         crate::cellrelay::note_sign_failure(1_000_000); // WHAT: a handshake's signing failed at a fixed past moment (the same one cellrelay's test uses). WHY: tests side by side never see a failure "now"
-        assert_eq!(watch.seen_at(1_000_010).map(|s| s.state()), Some("not-answering"), "not serving while its key won't sign"); // WHAT: shown. WHY: security review, 2026-11-16
-        assert_eq!(watch.seen_at(1_000_000 + crate::cellrelay::SIGN_TROUBLE_FOR).map(|s| s.state()), Some("running"), "serving again once it signs"); // WHAT: cleared. WHY: a failure that stops
+        assert_eq!(
+            watch.seen_at(1_000_010).map(|s| s.state()),
+            Some("not-answering"),
+            "not serving while its key won't sign"
+        ); // WHAT: shown. WHY: security review, 2026-11-16
+        assert_eq!(
+            watch
+                .seen_at(1_000_000 + crate::cellrelay::SIGN_TROUBLE_FOR)
+                .map(|s| s.state()),
+            Some("running"),
+            "serving again once it signs"
+        ); // WHAT: cleared. WHY: a failure that stops
     }
 
     #[test]
@@ -1043,10 +1354,31 @@ mod tests {
         let mut cell = Stopping { starts: 0 };
         let slept = RefCell::new(Vec::new());
         let start = Instant::now();
-        supervise(&mut cell, &watch, &|d| slept.borrow_mut().push(d), &|| start, 2);
-        assert_eq!(cell.starts, 2 * (1 + MOST_RESTARTS), "the first start and five restarts, then again after a rest");
-        assert_eq!(slept.borrow().iter().filter(|d| **d == GIVE_UP_REST).count(), 1, "rested ten minutes between the rounds");
-        assert!(slept.borrow().iter().all(|d| *d == RESTART_AFTER || *d == GIVE_UP_REST));
+        supervise(
+            &mut cell,
+            &watch,
+            &|d| slept.borrow_mut().push(d),
+            &|| start,
+            2,
+        );
+        assert_eq!(
+            cell.starts,
+            2 * (1 + MOST_RESTARTS),
+            "the first start and five restarts, then again after a rest"
+        );
+        assert_eq!(
+            slept
+                .borrow()
+                .iter()
+                .filter(|d| **d == GIVE_UP_REST)
+                .count(),
+            1,
+            "rested ten minutes between the rounds"
+        );
+        assert!(slept
+            .borrow()
+            .iter()
+            .all(|d| *d == RESTART_AFTER || *d == GIVE_UP_REST));
         assert_eq!(watch.get(), Some(State::NotAnswering));
         assert_eq!(watch.seen().map(|s| s.state()), Some("not-answering"));
     }
@@ -1054,14 +1386,36 @@ mod tests {
     #[test]
     fn the_pipe_and_the_data_are_the_system_and_the_cell_alone() {
         let sid = cell_sid("inst_1");
-        assert!(sid.starts_with("S-1-5-80-") && sid.split('-').count() == 9, "S, 1, 5, 80 and five sub-authorities: {sid}");
+        assert!(
+            sid.starts_with("S-1-5-80-") && sid.split('-').count() == 9,
+            "S, 1, 5, 80 and five sub-authorities: {sid}"
+        );
         assert_eq!(sid, cell_sid("inst_1"), "the same every start");
         assert_ne!(sid, cell_sid("inst_2"), "another installation, another SID");
         assert_eq!(pipe_sddl(&sid), format!("D:P(A;;GA;;;SY)(A;;0x12019f;;;{sid})"), "the cell may open it read-write as .NET does; both instances are the server's while it runs"); // WHAT: the pipe's entries. WHY: .NET's NamedPipeClientStream asks GENERIC_READ and GENERIC_WRITE
-        assert_eq!(data_sddl(&sid), format!("D:P(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;{sid})"), "protected: the system and the cell, nobody else"); // WHAT: the data folder's entries. WHY: §6
-        assert_eq!(program_sddl(&sid), format!("D:(A;OICI;0x1200a9;;;{sid})"), "the cell reads and runs its program, beside what the folder inherits"); // WHAT: the program folder's entry. WHY: never change its own program
+        assert_eq!(
+            data_sddl(&sid),
+            format!("D:P(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;{sid})"),
+            "protected: the system and the cell, nobody else"
+        ); // WHAT: the data folder's entries. WHY: §6
+        assert_eq!(
+            program_sddl(&sid),
+            format!("D:(A;OICI;0x1200a9;;;{sid})"),
+            "the cell reads and runs its program, beside what the folder inherits"
+        ); // WHAT: the program folder's entry. WHY: never change its own program
         let steps = data_steps(Path::new(r"C:\ProgramData\Excalibur Office\citadel")); // WHAT: icacls after the entries are set. WHY: checked below
-        assert!(steps.iter().flatten().all(|a| !a.to_string_lossy().contains(&sid)), "icacls never names the cell's SID, which it refuses: {steps:?}"); // WHAT: no grant to the cell through icacls. WHY: the end-to-end test found icacls refusing it
-        assert!(!restricting_sids(&sid).iter().any(|s| s == "S-1-5-18" || s == "S-1-5-32-544"), "never the system or administrators");
+        assert!(
+            steps
+                .iter()
+                .flatten()
+                .all(|a| !a.to_string_lossy().contains(&sid)),
+            "icacls never names the cell's SID, which it refuses: {steps:?}"
+        ); // WHAT: no grant to the cell through icacls. WHY: the end-to-end test found icacls refusing it
+        assert!(
+            !restricting_sids(&sid)
+                .iter()
+                .any(|s| s == "S-1-5-18" || s == "S-1-5-32-544"),
+            "never the system or administrators"
+        );
     }
 }

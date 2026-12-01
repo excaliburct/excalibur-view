@@ -7002,7 +7002,7 @@ fn inside(small: &[f64; 4], big: &[f64; 4]) -> bool {
 }
 
 impl Engine {
-    /// Every piece of visible text on a page, inside Form XObjects too. // WHAT: the sheet's text, as pieces. WHY: what Edit Text finds again when it writes
+    /// Every piece of visible text on a page, inside Form `XObject`s too. // WHAT: the sheet's text, as pieces. WHY: what Edit Text finds again when it writes
     fn pieces(&self, page: FPDF_PAGE) -> Vec<Piece> {
         self.text_and_rules(page).0 // WHAT: the pieces alone. WHY: writing needs no rules
     }
@@ -7186,7 +7186,7 @@ impl Engine {
             let weight = if font.is_null() { 400 } else { unsafe { b.FPDFFont_GetWeight(font) } }; // WHAT: its weight. WHY: bold or not
             let mut slant = 0i32; // WHAT: room for its slant. WHY: pdfium fills it
             if !font.is_null() { // WHAT: a font. WHY: asked
-                unsafe { b.FPDFFont_GetItalicAngle(font, &mut slant) }; // WHAT: its slant. WHY: italic or not
+                unsafe { b.FPDFFont_GetItalicAngle(font, &raw mut slant) }; // WHAT: its slant. WHY: italic or not
             }
             let embedded = !font.is_null() && unsafe { b.FPDFFont_GetIsEmbedded(font) } == 1; // WHAT: whether the file carries it. WHY: a cut-down one can only set its own letters
             let held = outer.is_some(); // WHAT: inside a form. WHY: shown, never changed in place (a form may be shared by many sheets)

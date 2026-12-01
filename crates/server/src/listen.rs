@@ -46,13 +46,24 @@ pub async fn exclusive(address: SocketAddr, v6: V6) -> std::io::Result<tokio::ne
 }
 
 /// `exclusive`, with its patience and first wait given (shortened by tests).
-async fn patiently(address: SocketAddr, v6: V6, patience: std::time::Duration, first_wait: std::time::Duration) -> std::io::Result<tokio::net::TcpListener> {
+async fn patiently(
+    address: SocketAddr,
+    v6: V6,
+    patience: std::time::Duration,
+    first_wait: std::time::Duration,
+) -> std::io::Result<tokio::net::TcpListener> {
     let until = tokio::time::Instant::now() + patience; // WHAT: when to give up. WHY: a port held for good is reported, not waited on forever
     let mut wait = first_wait; // WHAT: the next wait. WHY: grows below
     loop {
         match bind(address, v6) {
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tokio::time::Instant::now() + wait <= until => {
-                tracing::warn!("{address} is still held ({e}); trying again in {} ms", wait.as_millis()); // WHAT: each wait, said. WHY: the log shows why the start took longer
+            Err(e)
+                if e.kind() == std::io::ErrorKind::AddrInUse
+                    && tokio::time::Instant::now() + wait <= until =>
+            {
+                tracing::warn!(
+                    "{address} is still held ({e}); trying again in {} ms",
+                    wait.as_millis()
+                ); // WHAT: each wait, said. WHY: the log shows why the start took longer
                 tokio::time::sleep(wait).await; // WHAT: a wait. WHY: the old connections close
                 wait = (wait * 2).min(MOST_WAIT); // WHAT: the next wait longer. WHY: not tried hundreds of times
             }
@@ -72,7 +83,11 @@ fn bind(address: SocketAddr, v6: V6) -> std::io::Result<tokio::net::TcpListener>
 
 /// A TCP socket for `address` with its options set, not yet bound.
 fn configured(address: SocketAddr, v6: V6) -> std::io::Result<socket2::Socket> {
-    let socket = socket2::Socket::new(socket2::Domain::for_address(address), socket2::Type::STREAM, Some(socket2::Protocol::TCP))?; // WHAT: a TCP socket of the address's family. WHY: bound below
+    let socket = socket2::Socket::new(
+        socket2::Domain::for_address(address),
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    )?; // WHAT: a TCP socket of the address's family. WHY: bound below
     #[cfg(windows)]
     exclusive_use(&socket)?; // WHAT: SO_EXCLUSIVEADDRUSE, before binding. WHY: nobody else can share or take the port
     #[cfg(not(windows))]
@@ -87,22 +102,42 @@ fn configured(address: SocketAddr, v6: V6) -> std::io::Result<socket2::Socket> {
 #[cfg(windows)]
 fn exclusive_use(socket: &socket2::Socket) -> std::io::Result<()> {
     use std::os::windows::io::AsRawSocket as _; // WHAT: the raw socket. WHY: the option is set on it
-    use windows_sys::Win32::Networking::WinSock::{setsockopt, SOCKET, SOL_SOCKET, SO_EXCLUSIVEADDRUSE};
+    use windows_sys::Win32::Networking::WinSock::{
+        setsockopt, SOCKET, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+    };
     let on: i32 = 1; // WHAT: on. WHY: below
-    // SAFETY: the socket is open and owned by `socket` for the call; the value is a live local of the size given.
-    let done = unsafe { setsockopt(socket.as_raw_socket() as SOCKET, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (&raw const on).cast(), 4) }; // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage -- reviewed Windows FFI: one socket option on our own socket
-    if done == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) } // WHAT: set, or why not. WHY: never a shared port by accident
+                     // SAFETY: the socket is open and owned by `socket` for the call; the value is a live local of the size given.
+    let done = unsafe {
+        setsockopt(
+            socket.as_raw_socket() as SOCKET,
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            (&raw const on).cast(),
+            4,
+        )
+    }; // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage -- reviewed Windows FFI: one socket option on our own socket
+    if done == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    } // WHAT: set, or why not. WHY: never a shared port by accident
 }
 
 #[cfg(test)]
 mod tests {
     #[tokio::test]
     async fn a_listening_port_is_bound_and_answers() {
-        let listener = super::exclusive("127.0.0.1:0".parse().unwrap(), super::V6::Only).await.unwrap(); // WHAT: bound. WHY: below
+        let listener = super::exclusive("127.0.0.1:0".parse().unwrap(), super::V6::Only)
+            .await
+            .unwrap(); // WHAT: bound. WHY: below
         let address = listener.local_addr().unwrap(); // WHAT: its port. WHY: connected to
-        let (accepted, connected) = tokio::join!(listener.accept(), tokio::net::TcpStream::connect(address)); // WHAT: a connection. WHY: it listens
+        let (accepted, connected) =
+            tokio::join!(listener.accept(), tokio::net::TcpStream::connect(address)); // WHAT: a connection. WHY: it listens
         assert!(accepted.is_ok() && connected.is_ok(), "accepted"); // WHAT: both ends. WHY: a working listener
-        assert!(super::bind(address, super::V6::Only).is_err(), "the same port can't be bound twice"); // WHAT: refused. WHY: nobody shares it
+        assert!(
+            super::bind(address, super::V6::Only).is_err(),
+            "the same port can't be bound twice"
+        ); // WHAT: refused. WHY: nobody shares it
     }
 
     #[tokio::test]
@@ -111,29 +146,61 @@ mod tests {
         let holder = super::bind("127.0.0.1:0".parse().unwrap(), super::V6::Only).unwrap(); // WHAT: the port held, as by the server before a restart. WHY: below
         let address = holder.local_addr().unwrap(); // WHAT: its address. WHY: bound again
         let started = std::time::Instant::now(); // WHAT: the start. WHY: it must have waited
-        let refused = super::patiently(address, super::V6::Only, Duration::from_millis(400), Duration::from_millis(50)).await; // WHAT: held throughout. WHY: gives up after its patience
+        let refused = super::patiently(
+            address,
+            super::V6::Only,
+            Duration::from_millis(400),
+            Duration::from_millis(50),
+        )
+        .await; // WHAT: held throughout. WHY: gives up after its patience
         assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::AddrInUse); // WHAT: the failure reported. WHY: a port held for good isn't hidden
-        assert!(started.elapsed() >= Duration::from_millis(300), "it waited before giving up"); // WHAT: it tried again first. WHY: the retry
-        let freed = tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(500)).await; drop(holder) }); // WHAT: the port let go after a moment. WHY: as the old process's connections close
+        assert!(
+            started.elapsed() >= Duration::from_millis(300),
+            "it waited before giving up"
+        ); // WHAT: it tried again first. WHY: the retry
+        let freed = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            drop(holder)
+        }); // WHAT: the port let go after a moment. WHY: as the old process's connections close
         let started = std::time::Instant::now(); // WHAT: the start. WHY: below
-        let taken = super::patiently(address, super::V6::Only, Duration::from_secs(20), Duration::from_millis(50)).await; // WHAT: tried until it frees. WHY: the restart goes through
+        let taken = super::patiently(
+            address,
+            super::V6::Only,
+            Duration::from_secs(20),
+            Duration::from_millis(50),
+        )
+        .await; // WHAT: tried until it frees. WHY: the restart goes through
         freed.await.unwrap(); // WHAT: the holder gone. WHY: tidy
         assert!(taken.is_ok(), "bound once it freed: {taken:?}"); // WHAT: bound. WHY: the retry
-        assert!(started.elapsed() >= Duration::from_millis(400), "it waited for the port"); // WHAT: it had to wait. WHY: the port was held at first
+        assert!(
+            started.elapsed() >= Duration::from_millis(400),
+            "it waited for the port"
+        ); // WHAT: it had to wait. WHY: the port was held at first
     }
 
     #[tokio::test]
     async fn any_other_failure_is_reported_at_once() {
         let started = std::time::Instant::now(); // WHAT: the start. WHY: below
-        let refused = super::patiently("192.0.2.1:0".parse().unwrap(), super::V6::Only, std::time::Duration::from_secs(20), std::time::Duration::from_millis(50)).await; // WHAT: an address that isn't this machine's (TEST-NET-1). WHY: waiting can't change it
+        let refused = super::patiently(
+            "192.0.2.1:0".parse().unwrap(),
+            super::V6::Only,
+            std::time::Duration::from_secs(20),
+            std::time::Duration::from_millis(50),
+        )
+        .await; // WHAT: an address that isn't this machine's (TEST-NET-1). WHY: waiting can't change it
         assert!(refused.is_err_and(|e| e.kind() != std::io::ErrorKind::AddrInUse)); // WHAT: refused for its own reason. WHY: below
-        assert!(started.elapsed() < std::time::Duration::from_secs(2), "not waited on"); // WHAT: at once. WHY: only a held port is waited for
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "not waited on"
+        ); // WHAT: at once. WHY: only a held port is waited for
     }
 
     #[test]
     fn the_office_servers_ipv6_address_takes_ipv4_too_and_the_cells_does_not() {
         let any: std::net::SocketAddr = "[::]:0".parse().unwrap(); // WHAT: every IPv6 address. WHY: what [::] means for each; checked before binding, so nothing is opened to the network
-        let Ok(dual) = super::configured(any, super::V6::Dual) else { return }; // WHAT: the Office Server's kind. WHY: a machine without IPv6 has nothing to show
+        let Ok(dual) = super::configured(any, super::V6::Dual) else {
+            return;
+        }; // WHAT: the Office Server's kind. WHY: a machine without IPv6 has nothing to show
         let only = super::configured(any, super::V6::Only).unwrap(); // WHAT: the cell's kind. WHY: below
         assert!(!dual.only_v6().unwrap(), "dual-stack"); // WHAT: both kinds. WHY: V6::Dual, the Office Server's [::]
         assert!(only.only_v6().unwrap(), "IPv6 only"); // WHAT: IPv6 only. WHY: V6::Only, 47110's [::] beside its own 0.0.0.0

@@ -25,20 +25,31 @@ use sha2::{Digest, Sha256};
 pub fn pin_of(certificate: &[u8]) -> Option<String> {
     let der = CertificateDer::from(certificate); // WHAT: the certificate's bytes, borrowed. WHY: rustls reads it from these
     let parsed = rustls::server::ParsedCertificate::try_from(&der).ok()?; // WHAT: read as an X.509 certificate. WHY: the SPKI is inside it
-    Some(crate::update::hex(&Sha256::digest(parsed.subject_public_key_info().as_ref()))) // WHAT: SHA-256 of the SPKI, in hex. WHY: Citadel's pin, exactly
+    Some(crate::update::hex(&Sha256::digest(
+        parsed.subject_public_key_info().as_ref(),
+    ))) // WHAT: SHA-256 of the SPKI, in hex. WHY: Citadel's pin, exactly
 }
 
 /// The pin in short, for a person to compare by eye: the first 16 hex digits
 /// in groups of four ("3F2A 91C0 …"), as Citadel shows it.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn short(pin: &str) -> String {
-    pin.chars().take(16).collect::<Vec<_>>().chunks(4).map(|c| c.iter().collect::<String>().to_uppercase()).collect::<Vec<_>>().join(" ") // WHAT: four groups of four, upper case. WHY: Citadel's Pinning.Short, so both read the same
+    pin.chars()
+        .take(16)
+        .collect::<Vec<_>>()
+        .chunks(4)
+        .map(|c| c.iter().collect::<String>().to_uppercase())
+        .collect::<Vec<_>>()
+        .join(" ") // WHAT: four groups of four, upper case. WHY: Citadel's Pinning.Short, so both read the same
 }
 
 /// Whether `pin` reads as a pin: 64 lowercase hex digits.
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn is_pin(pin: &str) -> bool {
-    pin.len() == 64 && pin.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) // WHAT: the shape. WHY: anything else can never match, and is refused before use
+    pin.len() == 64
+        && pin
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) // WHAT: the shape. WHY: anything else can never match, and is refused before use
 }
 
 /// Compared to the end whichever way it goes, so how long it takes says
@@ -76,14 +87,18 @@ impl ServerCertVerifier for Pinned {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         let Some(seen) = pin_of(end_entity.as_ref()) else {
-            return Err(rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding)); // WHAT: not a certificate. WHY: nothing to pin
+            return Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::BadEncoding,
+            )); // WHAT: not a certificate. WHY: nothing to pin
         };
         if let Ok(mut slot) = self.seen.lock() {
             *slot = Some(seen.clone()); // WHAT: noted. WHY: the caller keeps it on a first connection, or reports it on a mismatch
         }
         match &self.pin {
             Some(pin) if same(pin, &seen) => Ok(ServerCertVerified::assertion()), // WHAT: the pinned key. WHY: the one rule
-            Some(_) => Err(rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure)), // WHAT: another key. WHY: a different server, or someone in between: never "accept anyway"
+            Some(_) => Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::ApplicationVerificationFailure,
+            )), // WHAT: another key. WHY: a different server, or someone in between: never "accept anyway"
             None => Ok(ServerCertVerified::assertion()), // WHAT: no pin yet: let the first answer through. WHY: the caller keeps the pin only if that answer proves who it was
         }
     }
@@ -135,7 +150,12 @@ pub fn agent(pin: Option<&str>) -> Result<(ureq::AgentBuilder, Arc<Pinned>), Str
         .dangerous() // WHAT: rustls' name for "my own certificate check". WHY: the check is the pin, which is stricter than an authority, not looser
         .with_custom_certificate_verifier(check.clone())
         .with_no_client_auth(); // WHAT: no client certificate. WHY: these reads are open on the server's side
-    Ok((ureq::AgentBuilder::new().tls_config(Arc::new(config)).redirects(0), check)) // WHAT: no redirects. WHY: a pinned connection answers from the pinned server or not at all; a redirect would put another host's certificate in `seen`
+    Ok((
+        ureq::AgentBuilder::new()
+            .tls_config(Arc::new(config))
+            .redirects(0),
+        check,
+    )) // WHAT: no redirects. WHY: a pinned connection answers from the pinned server or not at all; a redirect would put another host's certificate in `seen`
 }
 
 /// HTTPS servers on this machine with made-up certificates, for tests here
@@ -167,19 +187,43 @@ pub mod testing {
         use ed25519_dalek::Signer;
         let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]); // WHAT: a key from the seed. WHY: the same every run, and never a real one
         let ed25519 = tlv(0x30, &tlv(0x06, &[0x2b, 0x65, 0x70])); // WHAT: the Ed25519 algorithm (1.3.101.112). WHY: named in three places
-        let name = tlv(0x30, &tlv(0x31, &tlv(0x30, &[tlv(0x06, &[0x55, 0x04, 0x03]), tlv(0x0c, b"citadel-test")].concat()))); // WHAT: CN=citadel-test. WHY: a name is required, though nothing checks it
-        let validity = tlv(0x30, &[tlv(0x17, b"250101000000Z"), tlv(0x17, b"491231000000Z")].concat()); // WHAT: 2025 to 2049. WHY: the dates are not what's checked
+        let name = tlv(
+            0x30,
+            &tlv(
+                0x31,
+                &tlv(
+                    0x30,
+                    &[tlv(0x06, &[0x55, 0x04, 0x03]), tlv(0x0c, b"citadel-test")].concat(),
+                ),
+            ),
+        ); // WHAT: CN=citadel-test. WHY: a name is required, though nothing checks it
+        let validity = tlv(
+            0x30,
+            &[tlv(0x17, b"250101000000Z"), tlv(0x17, b"491231000000Z")].concat(),
+        ); // WHAT: 2025 to 2049. WHY: the dates are not what's checked
         let mut bits = vec![0u8]; // WHAT: no unused bits. WHY: a BIT STRING's first byte
         bits.extend(key.verifying_key().to_bytes()); // WHAT: the public key. WHY: inside the SPKI
         let spki = tlv(0x30, &[ed25519.clone(), tlv(0x03, &bits)].concat()); // WHAT: the SubjectPublicKeyInfo. WHY: what the pin is of
         let tbs = tlv(
             0x30,
-            &[tlv(0xa0, &tlv(0x02, &[2])), tlv(0x02, &[1]), ed25519.clone(), name.clone(), validity, name, spki].concat(),
+            &[
+                tlv(0xa0, &tlv(0x02, &[2])),
+                tlv(0x02, &[1]),
+                ed25519.clone(),
+                name.clone(),
+                validity,
+                name,
+                spki,
+            ]
+            .concat(),
         ); // WHAT: version 3, serial 1, the algorithm, issuer, dates, subject, key. WHY: the signed part
         let mut signature = vec![0u8]; // WHAT: no unused bits. WHY: the same
         signature.extend(key.sign(&tbs).to_bytes()); // WHAT: signed by itself. WHY: a self-made certificate
         let cert = tlv(0x30, &[tbs, ed25519, tlv(0x03, &signature)].concat()); // WHAT: the certificate. WHY: what the server shows
-        let mut pkcs8 = vec![0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]; // WHAT: PKCS#8's fixed Ed25519 opening. WHY: rustls takes the key this way
+        let mut pkcs8 = vec![
+            0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22,
+            0x04, 0x20,
+        ]; // WHAT: PKCS#8's fixed Ed25519 opening. WHY: rustls takes the key this way
         pkcs8.extend([seed; 32]); // WHAT: the seed. WHY: the private key itself
         (cert, pkcs8)
     }
@@ -190,24 +234,40 @@ pub mod testing {
     pub fn serve_once(seed: u8, body: &'static str) -> (String, String) {
         let (cert, pkcs8) = certificate(seed);
         let pin = pin_of(&cert).expect("the made-up certificate reads"); // WHAT: its pin. WHY: what the tests compare
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert.into()], rustls::pki_types::PrivateKeyDer::Pkcs8(pkcs8.into()))
-            .expect("the made-up key matches its certificate"); // WHAT: the server's TLS. WHY: a real handshake to check against
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert.into()],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(pkcs8.into()),
+        )
+        .expect("the made-up key matches its certificate"); // WHAT: the server's TLS. WHY: a real handshake to check against
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // WHAT: any free port. WHY: tests run side by side
-        let address = format!("https://127.0.0.1:{}/api/version", listener.local_addr().unwrap().port());
+        let address = format!(
+            "https://127.0.0.1:{}/api/version",
+            listener.local_addr().unwrap().port()
+        );
         std::thread::spawn(move || {
-            let Ok((tcp, _)) = listener.accept() else { return };
-            let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(Arc::new(config)).unwrap(), tcp); // WHAT: the connection, over TLS. WHY: the client's check runs in this handshake
+            let Ok((tcp, _)) = listener.accept() else {
+                return;
+            };
+            let mut tls = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(Arc::new(config)).unwrap(),
+                tcp,
+            ); // WHAT: the connection, over TLS. WHY: the client's check runs in this handshake
             answer(&mut tls, body); // WHAT: one request answered. WHY: what a Citadel Server's /api/version does
         });
         (address, pin)
     }
 
     /// Reads one request to its end and answers it with `body`.
-    fn answer(tls: &mut rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>, body: &str) {
+    fn answer(
+        tls: &mut rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>,
+        body: &str,
+    ) {
         use std::io::{Read, Write};
         let mut asked = Vec::new();
         let mut byte = [0u8; 1];
@@ -225,7 +285,10 @@ pub mod testing {
     struct Copied(Arc<rustls::sign::CertifiedKey>);
 
     impl rustls::server::ResolvesServerCert for Copied {
-        fn resolve(&self, _: rustls::server::ClientHello<'_>) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        fn resolve(
+            &self,
+            _: rustls::server::ClientHello<'_>,
+        ) -> Option<Arc<rustls::sign::CertifiedKey>> {
             Some(self.0.clone()) // WHAT: always the mismatched pair. WHY: the attack under test
         }
     }
@@ -237,7 +300,10 @@ pub mod testing {
         let (cert, _) = certificate(shown); // WHAT: the real server's certificate. WHY: copied, as anyone can
         let (_, pkcs8) = certificate(held); // WHAT: the impostor's own key. WHY: it doesn't have the real one
         let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let key = provider.key_provider.load_private_key(rustls::pki_types::PrivateKeyDer::Pkcs8(pkcs8.into())).unwrap(); // WHAT: the impostor's signing key. WHY: it signs the handshake
+        let key = provider
+            .key_provider
+            .load_private_key(rustls::pki_types::PrivateKeyDer::Pkcs8(pkcs8.into()))
+            .unwrap(); // WHAT: the impostor's signing key. WHY: it signs the handshake
         let pair = Arc::new(rustls::sign::CertifiedKey::new(vec![cert.into()], key)); // WHAT: put together without the match check. WHY: as an attacker would
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -245,16 +311,22 @@ pub mod testing {
             .with_no_client_auth()
             .with_cert_resolver(Arc::new(Copied(pair))); // WHAT: always the copied certificate. WHY: the same
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("https://127.0.0.1:{}/api/version", listener.local_addr().unwrap().port());
+        let address = format!(
+            "https://127.0.0.1:{}/api/version",
+            listener.local_addr().unwrap().port()
+        );
         std::thread::spawn(move || {
-            let Ok((tcp, _)) = listener.accept() else { return };
-            let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(Arc::new(config)).unwrap(), tcp);
+            let Ok((tcp, _)) = listener.accept() else {
+                return;
+            };
+            let mut tls = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(Arc::new(config)).unwrap(),
+                tcp,
+            );
             answer(&mut tls, r#"{"version":"6.6.6"}"#); // WHAT: answers like the real one. WHY: so only the handshake's signature can stop it
         });
         address
     }
-
-
 }
 
 #[cfg(test)]
@@ -265,11 +337,17 @@ mod tests {
     #[test]
     fn a_pin_is_sixty_four_lowercase_hex_digits_and_nothing_else() {
         assert!(is_pin(&"a".repeat(64)));
-        assert!(!is_pin(&"A".repeat(64)), "upper case is not the form Citadel writes");
+        assert!(
+            !is_pin(&"A".repeat(64)),
+            "upper case is not the form Citadel writes"
+        );
         assert!(!is_pin(&"a".repeat(63)));
         assert!(!is_pin(&format!("{}g", "a".repeat(63))));
         assert!(!is_pin(""));
-        assert!(agent(Some("not a pin")).is_err(), "a malformed pin never means 'no pin'");
+        assert!(
+            agent(Some("not a pin")).is_err(),
+            "a malformed pin never means 'no pin'"
+        );
         assert!(agent(Some(&"0".repeat(64))).is_ok());
         assert!(agent(None).is_ok());
     }
@@ -279,8 +357,15 @@ mod tests {
         let (_, pin) = serve_once(5, "{}"); // WHAT: the real server's pin. WHY: what the client holds
         let address = impostor(5, 6); // WHAT: its certificate, someone else's key. WHY: the pin alone matches
         let (answer, seen) = ask(&address, Some(&pin));
-        assert_eq!(seen.as_deref(), Some(pin.as_str()), "the pin matched, so only the signature can refuse it");
-        assert!(answer.is_err(), "the handshake signature is checked: {answer:?}");
+        assert_eq!(
+            seen.as_deref(),
+            Some(pin.as_str()),
+            "the pin matched, so only the signature can refuse it"
+        );
+        assert!(
+            answer.is_err(),
+            "the handshake signature is checked: {answer:?}"
+        );
     }
 
     fn ask(address: &str, pin: Option<&str>) -> (Result<String, String>, Option<String>) {
@@ -308,8 +393,15 @@ mod tests {
         let (_, pinned) = serve_once(2, "{}"); // WHAT: the server that was paired. WHY: its pin is what's kept
         let (address, other) = serve_once(3, r#"{"version":"9.9.9"}"#); // WHAT: a different server on the address. WHY: an impostor, or a reinstall
         let (answer, seen) = ask(&address, Some(&pinned));
-        assert!(answer.is_err(), "a certificate with another key never answers: {answer:?}");
-        assert_eq!(seen.as_deref(), Some(other.as_str()), "the pin it showed is reported, for a person to compare");
+        assert!(
+            answer.is_err(),
+            "a certificate with another key never answers: {answer:?}"
+        );
+        assert_eq!(
+            seen.as_deref(),
+            Some(other.as_str()),
+            "the pin it showed is reported, for a person to compare"
+        );
     }
 
     #[test]
@@ -317,15 +409,25 @@ mod tests {
         let (address, pin) = serve_once(4, r#"{"version":"1.0.2"}"#);
         let (answer, seen) = ask(&address, None);
         assert!(answer.is_ok(), "{answer:?}");
-        assert_eq!(seen.as_deref(), Some(pin.as_str()), "the caller keeps this pin");
+        assert_eq!(
+            seen.as_deref(),
+            Some(pin.as_str()),
+            "the caller keeps this pin"
+        );
     }
 
     #[test]
     fn pins_compare_whole() {
         let a = "0".repeat(64);
         assert!(same(&a, &a));
-        assert!(!same(&a, &format!("{}1", "0".repeat(63))), "the last digit counts");
-        assert!(!same(&a, &format!("1{}", "0".repeat(63))), "the first digit counts");
+        assert!(
+            !same(&a, &format!("{}1", "0".repeat(63))),
+            "the last digit counts"
+        );
+        assert!(
+            !same(&a, &format!("1{}", "0".repeat(63))),
+            "the first digit counts"
+        );
         assert!(!same(&a, &"0".repeat(63)));
         assert!(pin_of(b"not a certificate").is_none());
     }
