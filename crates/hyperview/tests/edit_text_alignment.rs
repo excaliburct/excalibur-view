@@ -593,6 +593,7 @@ fn every_box_sits_on_its_words_at_every_turn() {
 
 /// The editor's words sit on the sheet's: first letter, every baseline and the widest line's end, within a pixel. // WHAT: the overlay alignment test. WHY: the editor coming up off its words is the other half of "screwed up"
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: one test, read top to bottom. WHY: each sheet's case leans on the same editor set-up; split, it reads worse. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn the_editor_types_over_the_words_where_they_are() {
     let scratch = Scratch::new("editor"); // WHAT: a folder. WHY: fixtures
     let bytes = epaint_default_fonts::UBUNTU_LIGHT; // WHAT: the CID case's font. WHY: the same fixtures as above

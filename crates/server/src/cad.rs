@@ -576,6 +576,7 @@ pub struct Moved {
 /// # Errors
 ///
 /// Refused, in words a person can act on, when it can't be done.
+#[allow(clippy::too_many_lines)] // WHAT: an old CAD server's drawings moved in, checked, in one transaction. WHY: every file is checked before any drawing is written; split, the checks and the writes would drift apart. Over 100 lines only since rustfmt laid it out (2026-12-01)
 pub fn move_from(from: &Path, database: &Path, blobs: &Path) -> Result<Moved, String> {
     let old_db = from.join("cad.sqlite");
     if !old_db.is_file() {

@@ -160,7 +160,7 @@ mod tests {
         ); // WHAT: it tried again first. WHY: the retry
         let freed = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            drop(holder)
+            drop(holder);
         }); // WHAT: the port let go after a moment. WHY: as the old process's connections close
         let started = std::time::Instant::now(); // WHAT: the start. WHY: below
         let taken = super::patiently(

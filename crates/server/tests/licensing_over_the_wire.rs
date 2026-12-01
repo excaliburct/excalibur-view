@@ -191,6 +191,7 @@ fn began(folder: &std::path::Path, when: &str) {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: a licence's whole life in one test. WHY: the trial, the pause and the licence follow each other in time; split, each part would start from nothing. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn a_new_office_runs_a_thirty_day_trial_then_only_sharing_pauses_until_an_administrator_adds_a_licence(
 ) {
     let scratch = Scratch::new(); // WHAT: a new office's folder. WHY: nothing from another test.
@@ -431,7 +432,7 @@ fn the_user_limit_stops_the_next_person_and_never_anybody_already_in() {
     ); // WHAT: Tom joins himself. WHY: must be held to the same limit
     match joined {
         Err(ureq::Error::Status(403, r)) => {
-            assert_eq!(r.into_json::<Value>().unwrap()["error"], "license_users")
+            assert_eq!(r.into_json::<Value>().unwrap()["error"], "license_users");
         }
         other => panic!("joining past the limit was not refused: {other:?}"),
     }

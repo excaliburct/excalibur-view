@@ -477,7 +477,7 @@ impl Mover for Run {
             match child.try_wait() {
                 Ok(Some(status)) => break status.code(), // WHAT: it finished. WHY: its code
                 Ok(None) if std::time::Instant::now() < until => {
-                    std::thread::sleep(Duration::from_millis(200))
+                    std::thread::sleep(Duration::from_millis(200));
                 } // WHAT: still running. WHY: checked again shortly
                 _ => {
                     let _ = child.kill(); // WHAT: stopped. WHY: past its time
