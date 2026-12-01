@@ -32,7 +32,7 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
-sha2 = "0.10"
+sha2 = "0.11"  # WHAT: SHA-2 on digest 0.11. WHY: the same generation ed25519-dalek 3 uses, so two copies of the hashing crates are not built
 # WHAT: gzip for the off-site catalog. WHY: the database copy shrinks several times; already in the build through other crates.
 flate2 = "1"
 # WHAT: the office's own clock. WHY: "01:30" for the off-site backup means the office's half past one; already in the build through the app.
@@ -40,7 +40,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # WHAT: Ctrl+C and stop signals. WHY: a drill stopped part way deletes the opened private key and the plaintext restore.
 ctrlc = { version = "3.5", features = ["termination"] }
 rand = "0.8"
-argon2 = "0.5"
+argon2 = "0.6"  # WHAT: Argon2id password hashing on digest 0.11. WHY: the same generation as sha2; stored $argon2id$ hashes read the same
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -78,6 +78,6 @@ nix = { version = "0.31", default-features = false, features = ["user"] }
 [dev-dependencies]
 wat = "1"
 ureq = { version = "2", features = ["json", "tls"] }
-ed25519-dalek = "2"
+ed25519-dalek = "3"  # WHAT: Ed25519 3, on curve25519-dalek 5.1 or later. WHY: RUSTSEC-2026-0620 (an AVX-512 arithmetic bug) is fixed from 5.1.0; 2.x is held to 4.x
 hub = { path = "../hub", features = ["testing"] } # WHAT: with the HTTPS test servers. WHY: Citadel's pinned look is tested end to end
 plugin-api = { path = "../plugin-api" }

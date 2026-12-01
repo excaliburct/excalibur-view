@@ -678,6 +678,21 @@ fn font_folder(scratch: &Scratch, name: &str, fonts: &[(&str, &str, &str, u16)])
     folder // WHAT: the folder. WHY: given to the rewrite
 }
 
+/// WHAT: a pipe named like a font is never opened, and a link to a real font still counts. WHY: opening a pipe waits forever, which froze every sheet the first time Edit Text needed a whole font (review, 2026-11-30)
+#[cfg(unix)]
+#[test]
+fn a_pipe_named_like_a_font_is_never_opened_and_a_linked_font_still_counts() {
+    let scratch = Scratch::new("font-pipe"); // WHAT: a folder. WHY: fixtures
+    let fonts = font_folder(&scratch, "fonts", &[("arial.ttf", "Arial", "ArialMT", 0)]); // WHAT: one real font. WHY: listed
+    let inside = fonts.join("truetype"); // WHAT: the sub-folder the font is in. WHY: the pipe and the link go beside it
+    assert!(std::process::Command::new("mkfifo").arg(inside.join("trap.ttf")).status().expect("mkfifo runs").success()); // WHAT: a pipe named like a font. WHY: the trap
+    std::os::unix::fs::symlink(inside.join("arial.ttf"), inside.join("linked.ttf")).expect("a link"); // WHAT: a link to the real font. WHY: Linux font folders are full of them
+    let (send, answer) = std::sync::mpsc::channel(); // WHAT: the listing's result. WHY: waited for with a time limit, since a hang is the failure
+    std::thread::spawn(move || send.send(hyperview::fontshelf::Shelf::from_folders(&[fonts]).faces.len())); // WHAT: the fonts listed on their own thread. WHY: as above
+    let faces = answer.recv_timeout(std::time::Duration::from_secs(30)).expect("listing the fonts hung on a pipe"); // WHAT: the count, in time. WHY: as above
+    assert_eq!(faces, 2, "the font and its link, never the pipe"); // WHAT: two faces. WHY: as above
+}
+
 /// The whole of a font rebuilt for the tests, in bytes. // WHAT: how big a whole font is. WHY: a file that grew less than this didn't take a copy of it
 fn whole_font_size() -> usize {
     rebuilt_font(epaint_default_fonts::UBUNTU_LIGHT, "Arial", "ArialMT", 0, None).len() // WHAT: its size. WHY: the same

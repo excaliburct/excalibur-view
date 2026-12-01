@@ -525,6 +525,9 @@ pub fn paragraphs_ruled(runs: &[Run], rules: &[Rule]) -> Vec<Found> {
         if run.text.trim().is_empty() || run.size <= 0.0 {
             continue;
         }
+        if ![run.size, run.advance, run.origin[0], run.origin[1], run.along[0], run.along[1]].iter().all(|v| v.is_finite()) { // WHAT: a piece whose place, size or way isn't a number. WHY: a NaN way matches no other, so each became its own direction and a hostile sheet slowed Edit Text to a crawl (review, 2026-11-30)
+            continue; // WHAT: left out. WHY: it can't be set back where it was anyway
+        }
         match directions.iter_mut().find(|(d, _)| dot(*d, run.along) > 0.9998) {
             Some((_, members)) => members.push(i),
             None => directions.push((run.along, vec![i])),
@@ -1221,6 +1224,18 @@ mod tests {
         assert_eq!(Rewrite::of(&found).text, "VERIFY ALL\nDIMENSIONS IN FIELD"); // WHAT: the sheet's lines, one to a row. WHY: reflowing by width moved words between lines nobody touched
         let measure = |s: &str| f64::from(u32::try_from(s.chars().count()).unwrap_or(u32::MAX)) * 5.0; // WHAT: five points a letter. WHY: a simple font for the sum
         assert_eq!(wrap(&Rewrite::of(&found).text, found.width, &measure), vec!["VERIFY ALL", "DIMENSIONS IN FIELD"]); // WHAT: written back as it was. WHY: an unchanged note is set back line for line
+    }
+
+    #[test]
+    fn a_piece_whose_place_or_way_is_not_a_number_is_left_out() { // WHAT: pieces with NaN or endless numbers are skipped. WHY: each NaN way became its own direction, a crawl on a hostile sheet (review, 2026-11-30)
+        let mut sideways = run(1, "BROKEN WAY", 100.0, 480.0, 6.0); // WHAT: a piece pointing nowhere. WHY: the trap
+        sideways.along = [f64::NAN, 0.0]; // WHAT: a way that isn't a number. WHY: as a hostile matrix gave
+        let mut far = run(2, "BROKEN PLACE", f64::INFINITY, 460.0, 6.0); // WHAT: a piece at no real place. WHY: the same
+        far.advance = f64::INFINITY; // WHAT: an endless run. WHY: the same
+        let runs = vec![run(0, "GENERAL NOTES", 100.0, 500.0, 6.0), sideways, far]; // WHAT: one good piece and two broken ones. WHY: only the good one is read
+        let found = paragraphs_ruled(&runs, &[]); // WHAT: read. WHY: the guard
+        assert_eq!(found.len(), 1, "a broken piece became a paragraph of its own"); // WHAT: one paragraph. WHY: the guard
+        assert_eq!(found[0].lines, vec!["GENERAL NOTES".to_string()]); // WHAT: the good piece's. WHY: nothing broken mixed in
     }
 
     #[test]

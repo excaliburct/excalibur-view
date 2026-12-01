@@ -259,7 +259,9 @@ fn walk(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
             if depth < DEEPEST { // WHAT: not too deep. WHY: the cap
                 walk(&path, depth + 1, out); // WHAT: its fonts. WHY: the same
             }
-        } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ttf")) { // WHAT: a TrueType file. WHY: the only kind used
+        } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ttf")) // WHAT: named as a TrueType file. WHY: the only kind used
+            && (kind.is_file() || (kind.is_symlink() && std::fs::metadata(&path).is_ok_and(|m| m.is_file()))) // WHAT: a real file, or a link to one. WHY: opening a pipe or device named .ttf would wait forever and stop every sheet drawing (review, 2026-11-30)
+        {
             out.push(path); // WHAT: listed. WHY: described below
         }
     }
@@ -362,7 +364,9 @@ fn read_whole(path: &Path) -> Option<Vec<u8>> {
     if size > LARGEST_FONT { // WHAT: too big. WHY: the cap
         return None; // WHAT: skipped. WHY: the same
     }
-    std::fs::read(path).ok() // WHAT: the file. WHY: loaded
+    let mut bytes = Vec::new(); // WHAT: the file's bytes. WHY: filled below
+    std::fs::File::open(path).ok()?.take(LARGEST_FONT + 1).read_to_end(&mut bytes).ok()?; // WHAT: read, never past one byte over the cap. WHY: a file that grew after its size was checked can't take unbounded memory (review, 2026-11-30)
+    u64::try_from(bytes.len()).is_ok_and(|n| n <= LARGEST_FONT).then_some(bytes) // WHAT: the file, if it is still within the cap. WHY: the same
 }
 
 #[cfg(test)]

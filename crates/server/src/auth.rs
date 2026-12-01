@@ -5,8 +5,7 @@
 //! database is not a set of live sessions.
 
 use anyhow::{anyhow, Result};
-use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::Argon2;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier}; // WHAT: Argon2id and its hash string, from argon2 0.6. WHY: 0.6 makes the salt itself, from the operating system
 use hub::Role;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
@@ -30,9 +29,8 @@ const SLIDE_AFTER_HOURS: i64 = 24;
 ///
 /// Fails when the hashing itself fails, which only a broken system does.
 pub fn hash_password(password: &str) -> Result<String> {
-    let salt = SaltString::generate(&mut OsRng);
-    Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
+    Argon2::default() // WHAT: Argon2id at its defaults (19 MiB, 2 passes, 1 lane), the same as 0.5's. WHY: new hashes cost what the old ones did
+        .hash_password(password.as_bytes()) // WHAT: hashed with a fresh 16-byte salt from the operating system's random source. WHY: as SaltString::generate(&mut OsRng) made it before
         .map(|h| h.to_string())
         .map_err(|e| anyhow!("hashing that password: {e}"))
 }
@@ -82,6 +80,10 @@ pub async fn hash_password_in_turn(password: &str) -> Result<String> {
     }).await.map_err(|e| anyhow!("hashing that password: {e}"))? // WHAT: hashed on a blocking thread. WHY: as above
 }
 
+/// WHAT: a full-cost Argon2id hash of a random password nobody kept (made once with argon2 0.5.3's defaults).
+/// WHY: the stand-in if the decoy below can't be made; an empty decoy answered at once and told who has an account (review, 2026-11-30)
+const FALLBACK_DECOY: &str = "$argon2id$v=19$m=19456,t=2,p=1$OoDOuJv+sLvhAPlQPrDwPQ$zsyF580Bc3rT9dQWRjRovFhvEEZ2GU41hK4S23GgTZc";
+
 /// A stored password nobody has, checked against when an account does not
 /// exist so that the answer takes as long as a wrong password on a real one.
 pub fn no_such_account() -> &'static str {
@@ -89,7 +91,7 @@ pub fn no_such_account() -> &'static str {
     HASH.get_or_init(|| {
         let mut random = [0u8; 32]; // WHAT: random bytes. WHY: a password nobody could type.
         rand::Rng::fill(&mut rand::thread_rng(), &mut random); // WHAT: filled. WHY: as above.
-        hash_password(&hex(&random)).unwrap_or_default() // WHAT: its hash, with the same settings as every real one. WHY: the check costs the same.
+        hash_password(&hex(&random)).unwrap_or_else(|_| FALLBACK_DECOY.to_string()) // WHAT: its hash, with the same settings as every real one, or the fixed stand-in if hashing failed. WHY: the check always costs the same; argon2 0.6 returns an error where 0.5 panicked
     })
 }
 
@@ -513,6 +515,31 @@ mod tests {
         assert_ne!(a, b, "each one gets its own salt");
         assert!(password_matches("shop2026", &a));
         assert!(password_matches("shop2026", &b));
+    }
+
+    #[test]
+    fn a_password_hashed_before_the_argon2_upgrade_still_signs_in() {
+        // WHAT: a hash argon2 0.5.3 made (fixed salt), as every office's database holds today. WHY: the move to 0.6 must not lock anybody out (2026-11-30)
+        let made_by_0_5 = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$BzYb+E005+B9t9BmyJgGGt8V/PYS22hCTVifZL4mKD0";
+        assert!(password_matches("made before the upgrade", made_by_0_5)); // WHAT: the right password lets them in. WHY: as above
+        assert!(!password_matches("made before the Upgrade", made_by_0_5)); // WHAT: one letter off does not. WHY: the check still checks
+    }
+
+    #[test]
+    fn the_decoy_for_a_missing_account_always_costs_a_full_check() {
+        // WHAT: the decoy, and the stand-in used if it can't be made, are both real Argon2id hashes at the full cost. WHY: an empty or cheap one answers at once and tells who has an account (review, 2026-11-30)
+        for decoy in [no_such_account(), FALLBACK_DECOY] {
+            let parsed = PasswordHash::new(decoy).expect("a real hash"); // WHAT: it parses. WHY: an unparseable one is refused at once, without the work
+            assert_eq!(parsed.algorithm.as_str(), "argon2id"); // WHAT: Argon2id. WHY: the same work as a real account's
+            assert!(decoy.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{decoy}"); // WHAT: the same settings as every real hash. WHY: the same time
+            assert!(!password_matches("", decoy) && !password_matches("password", decoy)); // WHAT: nothing ordinary gets in. WHY: it is a password nobody has
+        }
+    }
+
+    #[test]
+    fn a_new_hash_costs_what_the_old_ones_did() {
+        let stored = hash_password("shop2026").unwrap(); // WHAT: a hash made now. WHY: its settings are what is checked
+        assert!(stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{stored}"); // WHAT: Argon2id, 19 MiB, 2 passes, 1 lane. WHY: the upgrade must not quietly weaken or slow sign-in
     }
 
     #[test]
