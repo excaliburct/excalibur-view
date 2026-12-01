@@ -242,24 +242,38 @@ fn keygen(args: &[String]) -> Result<(), String> {
         .cloned()
         .ok_or("Give the key a name, so a release can say which key signed it: keygen mesafab-2026")?;
     let path = Path::new("hyperview-signing.key");
-    if path.exists() {
-        return Err(format!(
-            "{} already exists. Making a new key over the top of an old one would strand \
-             every release the old one signed, so this will not do it. Move it out of the \
-             way first if you really mean to.",
-            path.display()
-        ));
-    }
 
-    let signing = SigningKey::generate(&mut rand::rngs::OsRng);
-    let secret = hex(&signing.to_bytes());
+    let mut seed = zeroize::Zeroizing::new([0u8; 32]); // WHAT: the new key's 32 secret bytes, wiped when dropped. WHY: an Ed25519 key is just these, as SigningKey::generate made it; a plain fill(0) can be optimised away
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut *seed); // WHAT: filled by the operating system's random source. WHY: the same source generate used, without needing ed25519-dalek 3's rand_core 0.10
+    let signing = SigningKey::from_bytes(&seed); // WHAT: the key made from them. WHY: what generate did inside
+    let secret = zeroize::Zeroizing::new(hex(&signing.to_bytes())); // WHAT: the secret as text, wiped when dropped. WHY: it is written once and nowhere else
     let publicly = hex(&signing.verifying_key().to_bytes());
+
+    // WHAT: the key file made new only now that the key is ready, owner-only from the first byte, refused if anything (even a link) is already there. WHY: no window where others can read it, nothing planted is followed, and a failure above leaves no empty file behind (review, 2026-11-30)
+    let mut file = create_private(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "{} already exists. Making a new key over the top of an old one would strand \
+                 every release the old one signed, so this will not do it. Move it out of the \
+                 way first if you really mean to.",
+                path.display()
+            ) // WHAT: the old words for a key already there. WHY: the same refusal as before
+        } else {
+            format!("could not write {}: {e}", path.display()) // WHAT: any other trouble. WHY: said plainly
+        }
+    })?;
 
     // Written as a file, not printed, so it does not end up in a terminal
     // history or a screenshot.
-    std::fs::write(path, format!("{name}\n{secret}\n"))
-        .map_err(|e| format!("could not write {}: {e}", path.display()))?;
-    restrict(path);
+    let written = std::io::Write::write_all(&mut file, format!("{name}\n").as_bytes())
+        .and_then(|()| std::io::Write::write_all(&mut file, secret.as_bytes()))
+        .and_then(|()| std::io::Write::write_all(&mut file, b"\n"))
+        .and_then(|()| file.sync_all()); // WHAT: the name, the secret and a newline, straight into the file, then flushed to disk. WHY: no extra copy of the secret in a formatted string
+    if let Err(e) = written {
+        drop(file); // WHAT: the half-written file closed. WHY: removed next
+        let _ = std::fs::remove_file(path); // WHAT: the half-written key removed. WHY: a partial file would block the next keygen with a misleading "already exists" (review re-check, 2026-11-30)
+        return Err(format!("could not write {}: {e}", path.display())); // WHAT: said plainly. WHY: the person tries again
+    }
 
     println!();
     println!("  A signing key called '{name}' is in {}.", path.display());
@@ -277,15 +291,19 @@ fn keygen(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Locks a key file down to its owner where the platform has a way to.
+/// WHAT: Makes a new file for a key, refusing one already there; on Unix it is owner-only (0600) from the moment it exists.
+/// WHY: create-new never follows a link planted at that name, and no other account can read the key in between
 #[cfg(unix)]
-fn restrict(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path) // WHAT: new, write-only, owner-only. WHY: as above
 }
 
+/// WHAT: The same on Windows, where the file takes its folder's permissions. WHY: create-new still refuses a file or link already there
 #[cfg(not(unix))]
-fn restrict(_path: &Path) {}
+fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().write(true).create_new(true).open(path) // WHAT: new, write-only. WHY: as above
+}
 
 fn public(args: &[String]) -> Result<(), String> {
     let (name, signing) = load_key(args)?;

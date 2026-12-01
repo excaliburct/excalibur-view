@@ -6979,6 +6979,8 @@ struct Piece {
 
 /// The most straight lines read off one sheet for keeping table cells apart. // WHAT: a cap. WHY: a dense plan has hundreds of thousands; tables are drawn early and a cap keeps the read quick
 const MOST_RULES: usize = 200_000; // WHAT: two hundred thousand. WHY: well past any title block and schedule
+const MOST_FONT_COMPARES: usize = 16; // WHAT: at most sixteen embedded fonts compared with a chosen whole font. WHY: a real sheet has a copy or two; past that, the font is put in again, which is always safe
+const MOST_COVER_CHECKS: usize = 50_000_000; // WHAT: fifty million word-against-picture checks. WHY: a scanned sheet with OCR is a few thousand of each; a hostile one is cut off
 
 /// pdfium's number for a picture object. // WHAT: the image kind. WHY: pictures can cover words
 const OBJECT_IMAGE: u32 = 3; // WHAT: FPDF_PAGEOBJ_IMAGE. WHY: as pdfium numbers it
@@ -7022,7 +7024,9 @@ impl Engine {
             unsafe { b.FPDFText_ClosePage(words) }; // WHAT: closes them. WHY: nothing leaks
         }
         // WHAT: drops words a picture drawn later lies wholly over. WHY: OCR that sets visible words under the scan (rather than invisible ones) would otherwise be offered for editing over a picture of the page
-        out.retain(|p| !covers.iter().any(|(when, area)| *when > p.order && inside(&p.bounds, area))); // WHAT: kept unless covered. WHY: the same
+        if out.len().saturating_mul(covers.len()) <= MOST_COVER_CHECKS { // WHAT: only when the comparisons are a sane number. WHY: a sheet of a hundred thousand pictures and words froze Edit Text; past it, covered words are only offered, never lost (review, 2026-11-30)
+            out.retain(|p| !covers.iter().any(|(when, area)| *when > p.order && inside(&p.bounds, area))); // WHAT: kept unless covered. WHY: the same
+        }
         (out, rules) // WHAT: the pieces and the rules. WHY: grouped by the caller
     }
 
@@ -7049,6 +7053,9 @@ impl Engine {
         let count = unsafe { b.FPDFPath_CountSegments(object) }.max(0); // WHAT: how many segments. WHY: each looked at
         let (mut start, mut pen): (Option<[f64; 2]>, Option<[f64; 2]>) = (None, None); // WHAT: the subpath's start and the pen. WHY: lines run from the pen, a close back to the start
         for i in 0..count { // WHAT: each segment. WHY: straight ones are rules
+            if rules.len() >= MOST_RULES { // WHAT: the sheet's rules are full. WHY: one path with millions of segments can't run past the cap (review, 2026-11-30)
+                break; // WHAT: stops. WHY: the same
+            }
             let segment = unsafe { b.FPDFPath_GetPathSegment(object, i) }; // WHAT: the segment. WHY: read
             if segment.is_null() { // WHAT: nothing. WHY: skipped
                 continue; // WHAT: next. WHY: the same
@@ -7078,7 +7085,7 @@ impl Engine {
             return None; // WHAT: none. WHY: the same
         }
         let mut buffer = vec![0u16; length / 2]; // WHAT: room for them. WHY: UTF-16
-        unsafe { b.FPDFTextObj_GetText(object, words, buffer.as_mut_ptr().cast(), bytes as _) }; // WHAT: the words. WHY: what the piece says
+        unsafe { b.FPDFTextObj_GetText(object, words, buffer.as_mut_ptr().cast(), bytes & !1) }; // WHAT: the words, with the buffer's own size (the count rounded down to whole letters). WHY: pdfium is never told the buffer is bigger than it is (review, 2026-11-30)
         while buffer.last() == Some(&0) { // WHAT: the terminator. WHY: not a letter
             buffer.pop(); // WHAT: dropped. WHY: the same
         }
@@ -7152,6 +7159,9 @@ impl Engine {
             let across = (xx * xx + xy * xy).sqrt(); // WHAT: how much it is stretched along. WHY: the direction is made a unit
             let high = (yx * yx + yy * yy).sqrt(); // WHAT: how much it is stretched up. WHY: the letters' height
             // Mirrored text, or text squashed flat, is left alone.
+            if [xx, xy, yx, yy, tx, ty, across, high].iter().any(|v| !v.is_finite()) { // WHAT: a place or size that isn't a number. WHY: a hostile matrix gave NaN directions that each became their own and slowed Edit Text to a crawl (review, 2026-11-30)
+                continue; // WHAT: next. WHY: the same
+            }
             if across < 1e-6 || high < 1e-6 || xx * yy - xy * yx <= 0.0 { // WHAT: flat or mirrored. WHY: can't be set back the same way
                 continue; // WHAT: next. WHY: the same
             }
@@ -7159,7 +7169,7 @@ impl Engine {
             let mut size = 0f32; // WHAT: room for its size. WHY: pdfium fills it
             unsafe { b.FPDFTextObj_GetFontSize(object, &raw mut size) }; // WHAT: its Tf size. WHY: scaled by the matrix below
             let size = f64::from(size) * high; // WHAT: its letters' height on the sheet. WHY: the matrix and CTM scale Tf
-            if size <= 0.1 { // WHAT: too small to be anything. WHY: noise
+            if !size.is_finite() || size <= 0.1 { // WHAT: too small to be anything, or not a number. WHY: noise, and an endless size can't be set back
                 continue; // WHAT: next. WHY: the same
             }
             let origin = [tx, ty]; // WHAT: where its baseline starts. WHY: lines are found by it
@@ -7361,11 +7371,14 @@ impl Engine {
                             // A copy of this font already put in the file whole
                             // (by an earlier change on this sheet) is used again
                             // rather than putting in another.
+                            let mut compared: std::collections::HashSet<FPDF_FONT> = std::collections::HashSet::new(); // WHAT: the fonts already looked at. WHY: many pieces share one font; its program is copied and compared once, not once a piece (review, 2026-11-30)
+                            let mut tried = 0usize; // WHAT: how many same-size font programs were copied and compared. WHY: capped below
                             let again = pieces.iter().find(|p| {
-                                !p.run.held && p.embedded && !p.font.is_null() && {
+                                !p.run.held && p.embedded && !p.font.is_null() && tried < MOST_FONT_COMPARES && compared.insert(p.font) && {
                                     let mut length: usize = 0; // WHAT: room for its size. WHY: pdfium fills it
                                     let sized = b.is_true(unsafe { b.FPDFFont_GetFontData(p.font, std::ptr::null_mut(), 0, &raw mut length) }); // WHAT: how big its font program is. WHY: only one the same size can be the same file
                                     sized && length == pick.bytes.len() && {
+                                        tried += 1; // WHAT: one more copied and compared. WHY: a hostile sheet with thousands of same-size fonts can't make this run forever (review re-check, 2026-11-30)
                                         let mut data = vec![0u8; length]; // WHAT: room for it. WHY: compared
                                         let read = b.is_true(unsafe { b.FPDFFont_GetFontData(p.font, data.as_mut_ptr(), length, &raw mut length) }); // WHAT: its font program. WHY: compared byte for byte
                                         read && data == pick.bytes // WHAT: the very file chosen. WHY: then it can set every letter the file can
@@ -7375,10 +7388,12 @@ impl Engine {
                             let f = if let Some(p) = again {
                                 p.font // WHAT: that copy. WHY: the same
                             } else {
-                                let size_in = std::os::raw::c_uint::try_from(pick.bytes.len()).unwrap_or(std::os::raw::c_uint::MAX); // WHAT: the font file's size as pdfium takes it. WHY: a checked conversion, not a cast
-                                let f = unsafe {
-                                    b.FPDFText_LoadFont(one.doc, pick.bytes.as_ptr(), size_in, TRUETYPE, 1)
-                                }; // WHAT: the whole font loaded into the file as a CID font. WHY: every letter in it can be set, not just Latin ones
+                                let f = match std::os::raw::c_uint::try_from(pick.bytes.len()) { // WHAT: the font file's size as pdfium takes it. WHY: a checked conversion, not a cast
+                                    Ok(size_in) => unsafe {
+                                        b.FPDFText_LoadFont(one.doc, pick.bytes.as_ptr(), size_in, TRUETYPE, 1)
+                                    }, // WHAT: the whole font loaded into the file as a CID font. WHY: every letter in it can be set, not just Latin ones
+                                    Err(_) => std::ptr::null_mut(), // WHAT: a size pdfium can't be told: not loaded. WHY: telling it a smaller or larger size would read past the bytes (review, 2026-11-30)
+                                };
                                 if !f.is_null() {
                                     loaded = Some(f); // WHAT: remembered. WHY: let go of at the end
                                 }
