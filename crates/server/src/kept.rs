@@ -150,7 +150,7 @@ fn rename_patiently(from: &Path, to: &Path, patience: Duration) -> std::io::Resu
                 if e.kind() == std::io::ErrorKind::PermissionDenied
                     && std::time::Instant::now() < until =>
             {
-                std::thread::sleep(Duration::from_millis(250))
+                std::thread::sleep(Duration::from_millis(250));
             } // WHAT: wait a moment, then again. WHY: the ending process lets go of its files
             done => return done, // WHAT: renamed, or a failure that waiting won't change. WHY: said by the caller
         }
@@ -213,7 +213,7 @@ mod tests {
         let opener = shut.clone(); // WHAT: for the thread. WHY: below
         let later = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(400));
-            std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap()
+            std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
         }); // WHAT: let go after a moment. WHY: as the ending process does
         rename_patiently(
             &shut.join("citadel"),

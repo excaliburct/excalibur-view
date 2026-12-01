@@ -718,6 +718,7 @@ mod tests {
 
     #[tokio::test]
     #[allow(clippy::items_after_statements)] // WHAT: the stand-in key type beside its use. WHY: it reads in order with the test
+    #[allow(clippy::too_many_lines)] // WHAT: one test, read top to bottom. WHY: the key, the certificate and the relay are made in order and used together. Over 100 lines only since rustfmt laid it out (2026-12-01)
     async fn tls_on_the_port_is_answered_with_the_pinned_certificate_and_relayed_with_the_callers_address(
     ) {
         use ring::signature::{EcdsaKeyPair, KeyPair as _, ECDSA_P256_SHA256_ASN1_SIGNING};

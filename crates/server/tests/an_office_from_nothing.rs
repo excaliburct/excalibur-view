@@ -79,6 +79,7 @@ fn computer(seed: u8) -> Arc<Signer> {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: the whole office set-up in one test. WHY: each step leans on the one before, as at an office; split, each part would start from nothing. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn an_office_from_an_empty_folder_to_two_linked_computers_and_the_citadel_cell() {
     let office = start(); // WHAT: a fresh office. WHY: from nothing
 
@@ -153,7 +154,7 @@ fn an_office_from_an_empty_folder_to_two_linked_computers_and_the_citadel_cell()
     match danas.projects() {
         // WHAT: its next call. WHY: turned away at once
         Err(hub::client::Trouble::Refused(p)) => {
-            assert_eq!(p.error, "device_unknown", "401 device_unknown")
+            assert_eq!(p.error, "device_unknown", "401 device_unknown");
         } // WHAT: 401 device_unknown. WHY: §4's one answer
         other => panic!(
             "a removed computer still read the project: {:?}",

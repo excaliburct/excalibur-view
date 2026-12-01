@@ -168,6 +168,7 @@ fn without_the_licence_the_archetype_part_is_not_there() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: one test, read top to bottom. WHY: check-out and check-in lean on each other; split, each part would repeat the set-up. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn the_office_checks_archetype_jobs_out_and_in_and_never_hands_out_view_s_files() {
     let office = an_office(Some(license(&["archetype"])));
     let (code, made) = ask(

@@ -177,6 +177,7 @@ pub fn open(base: &str, book: &PinBook) -> Result<Client, Trouble> {
 /// # Errors
 ///
 /// Refused, in words a person can act on, when it can't be done.
+#[allow(clippy::too_many_lines)] // WHAT: a connection opened with every pin guard in order. WHY: each guard leans on the one before and reads as the doc lists them; split, a guard could be skipped unseen. Over 100 lines only since rustfmt laid it out (2026-12-01)
 pub fn open_with(base: &str, book: &PinBook, also: Also<'_>) -> Result<Client, Trouble> {
     let (server, host) = match address(base)? {
         Address::Https => return Ok(Client::new(base)), // WHAT: an https:// address as it is. WHY: its own certificate authority checks it

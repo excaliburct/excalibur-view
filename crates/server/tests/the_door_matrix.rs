@@ -456,6 +456,7 @@ fn old_session(office: &Office) -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: the whole door matrix in one test. WHY: a table of every route and caller; split, a route would have to be looked for. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn every_route_is_held_to_its_door_for_every_kind_of_caller() {
     // The table covers every route the router serves, read from the router's
     // own code, and nothing it doesn't.

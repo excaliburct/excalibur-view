@@ -295,6 +295,7 @@ fn guard_2_the_first_computer_claims_the_server_only_while_unclaimed_and_within_
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: guard 3, every way past the gate tried in one test. WHY: the contract's guard read as one; split, a case could be lost. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn guard_3_only_an_approved_device_with_a_good_fresh_signature_gets_past_the_gate() {
     let office = start();
     let admin = first_admin(&office);
@@ -573,6 +574,7 @@ fn session(office: &Office, role: &str, issued: &str, expires: &str) -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: guard 8 in one test. WHY: the contract's guard read as one; split, a case could be lost. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn guard_8_a_seat_is_carried_over_only_with_a_session_from_before_that_is_still_valid() {
     let office = start();
     office
@@ -1015,6 +1017,7 @@ fn now_text(offset_days: i64) -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHAT: the review's finding H2 in one test. WHY: each case leans on the session before it; split, a case could be lost. Over 100 lines only since rustfmt laid it out (2026-12-01)
 fn review_h2_an_old_session_carries_one_seat_over_never_as_an_admin_from_outside_and_never_revives_one(
 ) {
     let office = start();
@@ -1770,7 +1773,7 @@ fn client_review_another_name_for_a_server_never_re_pins_quietly_or_clears_verif
         },
     ) {
         Err(hub::client::Trouble::NewServer { seen, message }) => {
-            assert_eq!(seen, office.pin, "{message}")
+            assert_eq!(seen, office.pin, "{message}");
         }
         other => panic!(
             "re-pinned quietly: {:?}",

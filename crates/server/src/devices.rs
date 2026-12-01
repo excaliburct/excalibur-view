@@ -958,6 +958,7 @@ fn body_turn() -> &'static tokio::sync::Semaphore {
 }
 
 /// Holds every API route to its door, in front of View's own checks.
+#[allow(clippy::too_many_lines)] // WHAT: every route held to its door in one place. WHY: the door rules read top to bottom; split, a route's rule would have to be looked for. Over 100 lines only since rustfmt laid it out (2026-12-01)
 pub(crate) async fn gate(
     State(server): State<Shared>,
     request: axum::extract::Request,

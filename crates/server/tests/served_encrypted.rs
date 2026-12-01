@@ -144,7 +144,7 @@ fn a_seat_moves_to_https_keeps_the_pin_and_never_falls_back() {
     .unwrap(); // WHAT: the seat knows another certificate. WHY: as if the server were swapped, or someone were in between
     match hub::secure::open(&base, &book) {
         Err(hub::client::Trouble::Refused(p)) => {
-            assert_eq!(p.error, "certificate_changed", "{}", p.message)
+            assert_eq!(p.error, "certificate_changed", "{}", p.message);
         }
         other => panic!(
             "a changed certificate must be refused, got {:?}",

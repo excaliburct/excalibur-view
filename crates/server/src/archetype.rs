@@ -1107,6 +1107,7 @@ pub struct Moved {
 /// # Errors
 ///
 /// Refused, in words a person can act on, when it can't be done.
+#[allow(clippy::too_many_lines)] // WHAT: an old Archetype server's jobs moved in, checked, in one transaction. WHY: every file is checked before any job is written; split, the checks and the writes would drift apart. Over 100 lines only since rustfmt laid it out (2026-12-01)
 pub fn move_from(
     from: &std::path::Path,
     database: &std::path::Path,
