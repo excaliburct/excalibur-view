@@ -2126,7 +2126,7 @@ fn invitations_section(ui: &mut egui::Ui, theme: ui::chrome::Theme, office: &mut
     for invite in &office.invites {
         ui.horizontal(|ui| {
             let who = if invite.name.trim().is_empty() { invite.email.clone() } else { format!("{} ({})", invite.name, invite.email) }; // WHAT: who it is for. WHY: shown
-            let when = if invite.run_out || invite.used { "ran out".to_string() } else { format!("runs out {}", &invite.expires[..10.min(invite.expires.len())]) }; // WHAT: its date, or that it ran out. WHY: an administrator sees why somebody never joined
+            let when = if invite.run_out || invite.used { "ran out".to_string() } else { format!("runs out {}", invite.expires.get(..10).unwrap_or(&invite.expires)) }; // WHAT: its date, or that it ran out. WHY: an administrator sees why somebody never joined
             ui.label(RichText::new(format!("{who}, {}, {when}", invite.role)).size(10.0)); // WHAT: one line. WHY: plain words
             if ui.small_button("Throw away").clicked() {
                 actions.drop_invite = Some(invite.code.clone()); // WHAT: asked for. WHY: sent to the wrong person, or not needed
@@ -2616,7 +2616,7 @@ fn office_section(
                         );
                     } else {
                         ui.label(
-                            RichText::new(format!("Stops working {}", &joining.until[..10.min(joining.until.len())]))
+                            RichText::new(format!("Stops working {}", joining.until.get(..10).unwrap_or(&joining.until))) // WHAT: the date part, or the whole when it can't be cut there. WHY: review: slicing a server's text mid-character stopped the program
                                 .color(theme.faint)
                                 .size(10.0),
                         );

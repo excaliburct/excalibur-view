@@ -127,7 +127,8 @@ pub fn begin(server: &Server) {
         .ok()
         .flatten()
         .unwrap_or_default(); // WHAT: the join code, if any. WHY: only a code that exists is given a date
-    if how == "code" && !code.trim().is_empty() && crate::api::join_runs_out(server).is_none() {
+    if !code.trim().is_empty() && crate::api::join_runs_out(server).is_none() {
+        // WHAT: any code kept with no date, whether joining is by code now or not. WHY: review L3: a closed server's old code would come back undated the day joining is set to code
         let until = crate::api::in_days(CODE_DAYS); // WHAT: a week from now. WHY: the default life of a code
         let _ = server
             .store
@@ -154,8 +155,8 @@ pub fn address_of(peer: Option<std::net::SocketAddr>, headers: &HeaderMap) -> St
         let forwarded = headers
             .get_all(FORWARDED_FOR)
             .iter()
-            .filter_map(|v| v.to_str().ok())
-            .last(); // WHAT: the last X-Forwarded-For line. WHY: the front adds the caller's address at the end
+            .last()
+            .and_then(|v| v.to_str().ok()); // WHAT: the last X-Forwarded-For line, only if it reads as text. WHY: the front adds the caller's address at the end; an earlier line is never used in its place
         if let Some(ip) = forwarded
             .and_then(|v| v.rsplit(',').next())
             .and_then(|last| last.trim().parse::<std::net::IpAddr>().ok())
@@ -210,8 +211,8 @@ fn came_in_encrypted(headers: &HeaderMap) -> bool {
     let proto = headers
         .get_all(FORWARDED_PROTO)
         .iter()
-        .filter_map(|v| v.to_str().ok())
         .last()
+        .and_then(|v| v.to_str().ok())
         .and_then(|v| v.rsplit(',').next())
         .map(|v| v.trim().to_ascii_lowercase()); // WHAT: the scheme the front last wrote. WHY: the front replaces whatever the caller sent
     proto.as_deref() == Some("https") && headers.contains_key(FORWARDED_FOR) // WHAT: HTTPS, through the front. WHY: both, or it is refused
@@ -228,7 +229,22 @@ pub fn wants(server: &Server, release: &hub::update::Release) -> bool {
         && release.platform == hub::feed::SERVER_PLATFORM
         && hub::update::newer(&release.version, crate::VERSION)
         && !crate::kept::held_back(&server.store, &release.version)
+        && above_roots_floor(&server.config.cloud_update_state, &release.version)
         && crate::license::covers(server, &release.published) // WHAT: every condition. WHY: as the Windows service takes its own update (crate::updates)
+}
+
+/// Whether `version` is newer than the version root last rolled back from
+/// (`refused` in root's folder), or there is none. Root refuses anything at or
+/// below it, so the server doesn't download and stage it again and again.
+fn above_roots_floor(state: &Path, version: &str) -> bool {
+    match std::fs::symlink_metadata(state.join("refused")) {
+        Ok(meta) if meta.is_file() && meta.len() <= 64 => {
+            std::fs::read_to_string(state.join("refused"))
+                .map(|floor| floor.trim().is_empty() || hub::update::newer(version, floor.trim()))
+                .unwrap_or(true)
+        } // WHAT: newer than root's floor, or root wrote none that reads. WHY: root checks again anyway; this only saves a pointless download
+        _ => true, // WHAT: no floor. WHY: nothing was rolled back
+    }
 }
 
 /// Leaves a server update, whose signature the caller has already checked
@@ -402,6 +418,40 @@ mod tests {
         ); // WHAT: no front entry, a Cloudflare claim. WHY: never believed in the cloud
         let elsewhere: std::net::SocketAddr = "192.0.2.5:4000".parse().unwrap(); // WHAT: a machine that isn't this one. WHY: its headers are its own word
         assert_eq!(address_of(Some(elsewhere), &said), "192.0.2.5");
+    }
+
+    #[test]
+    fn a_last_forwarded_line_that_isnt_text_is_never_replaced_by_an_earlier_one() {
+        let front: std::net::SocketAddr = "127.0.0.1:50000".parse().unwrap(); // WHAT: the web front on this machine. WHY: every request comes from it
+        let mut lines = HeaderMap::new(); // WHAT: two lines, the last not text. WHY: the caller's own first line must not stand in for the front's
+        lines.append(FORWARDED_FOR, HeaderValue::from_static("203.0.113.66"));
+        lines.append(FORWARDED_FOR, HeaderValue::from_bytes(b"\xff\xfe").unwrap());
+        assert_eq!(
+            address_of(Some(front), &lines),
+            "127.0.0.1",
+            "an unreadable last line counts the socket, never an earlier line"
+        ); // WHAT: the socket's address. WHY: review info: filter_map fell back to the earlier line
+    }
+
+    #[test]
+    fn a_version_root_rolled_back_from_is_not_fetched_again() {
+        let n: u64 = rand::random(); // WHAT: a fresh folder name. WHY: tests run side by side
+        let state = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-scratch")
+            .join(format!("hyperview-cloud-floor-{n:016x}")); // WHAT: root's folder, for the test. WHY: removed below
+        std::fs::create_dir_all(&state).unwrap();
+        assert!(
+            above_roots_floor(&state, "0.8.5"),
+            "no floor, anything goes"
+        ); // WHAT: nothing rolled back. WHY: the ordinary case
+        std::fs::write(state.join("refused"), "0.8.5\n").unwrap(); // WHAT: root rolled back from 0.8.5. WHY: below
+        assert!(
+            !above_roots_floor(&state, "0.8.5"),
+            "the version rolled back from is not fetched again"
+        ); // WHAT: refused. WHY: root would refuse it
+        assert!(!above_roots_floor(&state, "0.8.4"), "nor an older one");
+        assert!(above_roots_floor(&state, "0.8.6"), "a newer one is"); // WHAT: allowed. WHY: the way forward
+        let _ = std::fs::remove_dir_all(&state); // WHAT: tidied. WHY: tests leave nothing
     }
 
     #[test]

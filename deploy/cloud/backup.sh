@@ -11,4 +11,4 @@ if ! grep -q '^HYPERVIEW_OFFSITE_TARGET=' /etc/excalibur-view/view.env; then  # 
   echo "Backups aren't set up yet. Run: sudo excalibur-view-secrets backups, then sudo excalibur-view-secrets backup-key" >&2  # WHAT: what to do. WHY: plain words
   exit 1  # WHAT: a failure. WHY: no backup was made
 fi
-exec /usr/local/sbin/excalibur-view-console --offsite-backup  # WHAT: the backup, as the server's account. WHY: its last line says DONE, or why not
+exec /usr/local/sbin/excalibur-view-console --offsite-backup  # WHAT: the backup, as the server's account, with no terminal. WHY: its last line says DONE, or why not

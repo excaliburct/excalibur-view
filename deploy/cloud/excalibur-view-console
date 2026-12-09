@@ -24,4 +24,8 @@ set -a  # WHAT: every setting read below is passed on. WHY: the program reads th
 set +a  # WHAT: back to normal. WHY: nothing else is passed on
 cd /var/lib/excalibur-view  # WHAT: the service's own folder. WHY: nothing is written anywhere else
 export HOME=/var/lib/excalibur-view  # WHAT: the account's home. WHY: rclone and age look there for nothing else
-exec setpriv --reuid=hyperview --regid=hyperview --clear-groups --no-new-privs -- "$program" "$@"  # WHAT: the command, as the server's account. WHY: its files stay its own
+# WHAT: the command, as the server's account, in a session of its own with no terminal: input from nothing, output passed through cat.
+# WHY: its files stay its own; review L2: anything the server's account can change (its programs, age and rclone) never holds the
+#      operator's terminal, so it can't type into the operator's shell after sudo returns
+setsid --wait setpriv --reuid=hyperview --regid=hyperview --clear-groups --no-new-privs -- "$program" "$@" < /dev/null 2>&1 | cat
+exit "${PIPESTATUS[0]}"  # WHAT: the command's own exit code. WHY: callers (backup.sh, restore-test.sh) tell success from failure by it

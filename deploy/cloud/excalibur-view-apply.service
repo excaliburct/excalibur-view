@@ -12,7 +12,8 @@ StartLimitIntervalSec=0
 # WHAT: one run, then done. WHY: started per request
 Type=oneshot
 ExecStart=/usr/local/sbin/excalibur-view-apply-update
-TimeoutStartSec=300
+# WHAT: 15 minutes, longer than the script's own 10-minute wait for the lock. WHY: review L1: systemd never kills a run that is still waiting its turn
+TimeoutStartSec=900
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

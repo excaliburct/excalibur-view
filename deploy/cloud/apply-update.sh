@@ -7,10 +7,11 @@
 #          and the platform, size, SHA-256 and version (strictly newer than the one running, and than any version rolled back) are
 #          read only from the signed message.
 #       2. "--publish", run by deploy/cloud/publish.sh through sudo: a signed release deploy copied to /opt/excalibur-view-upload/server
-#          (program, release.msg, release.sig), read as the deploy user and checked exactly as an update is; any version but the
-#          one running (the operator chose it). This is how the first release goes on.
-#       3. "--rollback", typed by root (or deploy, through sudo): back to "previous", only within 48 hours of the switch it undoes;
-#          the version left is then refused (the floor in /var/lib/excalibur-view-update/refused) until a newer one is signed.
+#          (program, release.msg, release.sig), read as the deploy user and checked exactly as an update is, and, like an update,
+#          strictly newer than the running release and than any version rolled back. This is how the first release goes on.
+#          "--publish --downgrade" takes an older signed release on purpose; it is root's alone (lock-deploy.sh never allows it).
+#       3. "--rollback", root's alone: back to "previous", only within 48 hours of the switch it undoes; the version left is then
+#          refused (the floor in /var/lib/excalibur-view-update/refused) until a newer one is signed.
 #       4. "--watch", run every 5 minutes by excalibur-view-apply-watch.timer: writes whether excalibur-view-apply.path is watching
 #          (and starts it again when it isn't) to /var/lib/excalibur-view-update/watch.json for the server's report to Fleet.
 #       5. "--tools", run by setup.sh: the off-site backup's age and rclone copied from the system's (as the hyperview user).
@@ -41,11 +42,13 @@ work="$(mktemp -d)"  # WHAT: root's private scratch folder. WHY: everything is c
 handled=0  # WHAT: 1 once this run took a request. WHY: only then are the server's files removed at the end
 busy_set=0  # WHAT: 1 once this run wrote the busy marker. WHY: only the run that wrote it removes it
 
-# WHAT: runs a command as the hyperview user with no extra rights. WHY: reading and removing the server's files as root could be tricked by a link
-as_view() { setpriv --reuid=hyperview --regid=hyperview --clear-groups --no-new-privs -- "$@"; }
+# WHAT: runs a command as the hyperview user with no extra rights, never holding root's lock, for a minute at most. WHY: reading and
+#       removing the server's files as root could be tricked by a link; review L1: with the lock's descriptor (9) handed down, a
+#       command the server's account controls (reading a pipe it planted) could hold root's lock for good
+as_view() { timeout 60 setpriv --reuid=hyperview --regid=hyperview --clear-groups --no-new-privs -- "$@" 9>&-; }
 
-# WHAT: runs a command as the deploy user with no extra rights. WHY: the same for the release publish.sh copied
-as_deploy() { setpriv --reuid=deploy --regid=deploy --clear-groups --no-new-privs -- "$@"; }
+# WHAT: runs a command as the deploy user the same way. WHY: the same for the release publish.sh copied
+as_deploy() { timeout 60 setpriv --reuid=deploy --regid=deploy --clear-groups --no-new-privs -- "$@" 9>&-; }
 
 # WHAT: writes file $1 in root's state folder whole, with the text $2 (written aside, then moved in). WHY: the server reads these; never half written
 put() {
@@ -53,6 +56,7 @@ put() {
   tmp="$(mktemp "$state/.put.XXXXXX")"  # WHAT: a new file in root's folder. WHY: never written through anything else
   printf '%s\n' "$2" > "$tmp"  # WHAT: the text. WHY: see above
   chmod 0644 "$tmp" && mv -f "$tmp" "$state/$1"  # WHAT: readable, then in place. WHY: see above
+  sync  # WHAT: on the disk now. WHY: the rehearsal's power cut: a floor or an outcome only in memory is lost with the power
 }
 
 # WHAT: writes the outcome as one JSON line. WHY: the server's report to Fleet reads it (crate::cloud::report)
@@ -84,7 +88,7 @@ newer() {
 is_version() { [[ "$1" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]; }
 
 # WHAT: points link $1 at folder $2 in one step (any scratch left first removed). WHY: "current" is never missing, even for a moment; its folder is root's
-point() { rm -rf -- "$1.new" && ln -sfn "$2" "$1.new" && mv -T "$1.new" "$1"; }
+point() { rm -rf -- "$1.new" && ln -sfn "$2" "$1.new" && mv -T "$1.new" "$1" && sync; }  # WHAT: and on the disk before anything else happens. WHY: the rehearsal pulled the power seconds after a switch and the machine came back on the release before
 
 # WHAT: restarts the service and waits up to 60 seconds for /api/version to answer (with version $1, when given). WHY: running is proven, not assumed
 healthy() {
@@ -216,10 +220,11 @@ apply() {
 }
 
 # WHAT: a signed release from deploy/cloud/publish.sh, read out of deploy's upload folder as deploy, checked as an update is, made in
-#       root's private folder and switched to (any version but the running one: the operator chose it). WHY: the first release goes on
-#       this way, and nothing unsigned ever runs here
+#       root's private folder and switched to: newer than the running release and the floor, unless root asked for an older one on
+#       purpose ($1 = --downgrade). WHY: the first release goes on this way, and nothing unsigned ever runs here; review M2: a stolen
+#       deploy key can't put an old signed build back
 publish() {
-  local v cur  # WHAT: the signed version and the running release. WHY: see below
+  local v cur low downgrade="${1:-}"  # WHAT: the signed version, the running release, the floor, and whether root chose an older one. WHY: see below
   action=publish  # WHAT: what an unexpected failure is reported as. WHY: see on_error
   as_deploy head -c 4096 "$upload/release.msg" > "$work/msg"  # WHAT: the signed message, read as deploy. WHY: root never reads through deploy's links
   as_deploy head -c 200 "$upload/release.sig" > "$work/sig.b64"  # WHAT: the signature. WHY: the same
@@ -227,6 +232,11 @@ publish() {
   checked publish; v="$signed"  # WHAT: the signed version, or the script stops with its outcome. WHY: see checked
   cur="$(readlink -e "$base/current" || true)"  # WHAT: the running release's folder. WHY: never replaced while it runs
   if [[ "$base/releases/v$v" == "$cur" ]]; then outcome publish "$v" false "Version $v is already running."; exit 1; fi  # WHAT: the same release again. WHY: see above
+  if [[ "$downgrade" != --downgrade ]]; then
+    if [[ -n "$cur" ]] && ! newer "$v" "$(version_of "$cur")"; then outcome publish "$v" false "Version $v isn't newer than the version running. Going back is root's: excalibur-view-apply-update --publish --downgrade. Nothing was changed."; exit 1; fi  # WHAT: strictly newer. WHY: review M2
+    low="$(floor)"  # WHAT: the version last rolled back from. WHY: see floor
+    if [[ -n "$low" ]] && ! newer "$v" "$low"; then outcome publish "$v" false "Version $low was rolled back on this server, so only a newer version goes in. Nothing was changed."; exit 1; fi  # WHAT: above the floor. WHY: the same
+  fi
   finish "$v"  # WHAT: made and moved in. WHY: see finish
   switch "$base/releases/v$v" "$v" publish  # WHAT: switched and proven, or gone back. WHY: see switch
 }
@@ -290,7 +300,11 @@ case "${1:-}" in
   --watch) watch; exit 0 ;;  # WHAT: only the watch. WHY: it takes no lock and never changes a release
   --tools) tools; exit 0 ;;  # WHAT: only the backup's tools. WHY: setup.sh runs it once the work folder is made
   --publish|--rollback|"") ;;  # WHAT: the ways that change a release. WHY: they take the lock below
-  *) echo "Use: excalibur-view-apply-update [--publish | --rollback | --watch | --tools]" >&2; exit 2 ;;  # WHAT: the choices. WHY: plain words
+  *) echo "Use: excalibur-view-apply-update [--publish [--downgrade] | --rollback | --watch | --tools]" >&2; exit 2 ;;  # WHAT: the choices. WHY: plain words
+esac
+case "${2:-}" in
+  ""|--downgrade) ;;  # WHAT: nothing more, or an older release on purpose. WHY: the only second word there is
+  *) echo "Use: excalibur-view-apply-update --publish [--downgrade]" >&2; exit 2 ;;  # WHAT: anything else refused. WHY: plain words
 esac
 install -d -m 0700 -o root -g root "$incoming"  # WHAT: root's private folder. WHY: see the top of this file
 install -d -m 0700 -o root -g root "$lockdir"  # WHAT: the lock's folder, root's alone. WHY: no other user can open the lock to hold it
@@ -299,7 +313,7 @@ flock -w 600 9  # WHAT: waits up to 10 minutes for another install. WHY: never t
 put busy "$(date -u +%Y-%m-%dT%H:%MZ)"; busy_set=1  # WHAT: the busy marker, with when. WHY: the server stages nothing new while root works
 
 case "${1:-}" in
-  --publish) publish ;;  # WHAT: a release from publish.sh. WHY: see publish
+  --publish) publish "${2:-}" ;;  # WHAT: a release from publish.sh, or an older one root chose. WHY: see publish
   --rollback) rollback ;;  # WHAT: back to the release before. WHY: see rollback
   *)
     if as_view test -e "$stage/apply.request"; then  # WHAT: an update asked for. WHY: see the top of this file

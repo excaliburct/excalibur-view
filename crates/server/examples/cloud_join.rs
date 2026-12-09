@@ -64,8 +64,9 @@ fn main() {
         eprintln!("usage: cloud_join https://acme.view.excaliburct.com <administrator's invitation code> <their email>"); // WHAT: how to run it. WHY: plain words
         std::process::exit(2);
     };
-    let admin_password = "girder-plate-weld-shim-rehearsal"; // WHAT: the administrator's new password. WHY: long enough; a rehearsal's own
-    let dana_password = "camber-weld-joist-plate-rehearsal"; // WHAT: the second person's. WHY: likewise
+    let admin_password = format!("girder-{:016x}", rand::random::<u64>()); // WHAT: the administrator's new password, made for this run. WHY: review: a password written in the source would be known to anybody who read it, on a real server too
+    let dana_password = format!("camber-{:016x}", rand::random::<u64>()); // WHAT: the second person's, likewise. WHY: the same
+    println!("the administrator's password for this run: {admin_password}"); // WHAT: said once, to whoever ran it. WHY: they may sign in with it afterwards
     let mut failed = 0; // WHAT: steps that didn't hold. WHY: the exit code
 
     match hub::Client::new(base).health() {
@@ -87,7 +88,7 @@ fn main() {
     }
 
     let sams = computer(); // WHAT: the administrator's computer. WHY: the first in
-    let Ok((admin, session)) = join(base, &sams, code, "Sam", admin_email, admin_password)
+    let Ok((admin, session)) = join(base, &sams, code, "Sam", admin_email, &admin_password)
         .inspect_err(|e| {
             said(
                 false,
@@ -157,7 +158,7 @@ fn main() {
         }
     };
     let danas = computer(); // WHAT: Dana's computer. WHY: a second machine
-    match join(base, &danas, &dana_code, "Dana", dana_email, dana_password) {
+    match join(base, &danas, &dana_code, "Dana", dana_email, &dana_password) {
         Ok((dana, s)) => {
             said(
                 s.user.role == hub::Role::Estimator,
@@ -192,7 +193,7 @@ fn main() {
         &dana_code,
         "Dana",
         dana_email,
-        dana_password,
+        &dana_password,
     ) {
         Err(hub::client::Trouble::Refused(p)) => said(
             p.error == "wrong_code",
@@ -240,7 +241,7 @@ fn main() {
         &laptop_code,
         "Dana",
         dana_email,
-        dana_password,
+        &dana_password,
     ) {
         Ok((client, s)) => {
             said(
@@ -278,7 +279,7 @@ fn main() {
         "beam-brace-camber-deck-flange-0000",
         "Mallory",
         "mallory@rehearsal.test",
-        dana_password,
+        &dana_password,
     ) {
         Err(hub::client::Trouble::Refused(p)) => said(
             p.error == "not_joining" || p.error == "wrong_code",

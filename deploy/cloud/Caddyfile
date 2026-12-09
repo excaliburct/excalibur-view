@@ -6,6 +6,7 @@
 #      headers below that it would pass through as written are taken off, so no caller can name its own address
 {
 	email hello@excaliburct.com # WHAT: who Let's Encrypt writes to about the certificate. WHY: a renewal problem reaches a person
+	admin off # WHAT: no settings endpoint on localhost:2019. WHY: review M1: any account on the machine (the boxed-in service, the locked deploy login) could rewrite the web front through it; settings change only by a restart from this file
 	servers {
 		protocols h1 h2 # WHAT: HTTP/1.1 and HTTP/2 only. WHY: HTTP/3 needs UDP 443, which the firewall keeps shut; nothing is advertised that can't be reached
 		timeouts {

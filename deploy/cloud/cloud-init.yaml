@@ -36,8 +36,7 @@ write_files:
       KbdInteractiveAuthentication no
       PermitRootLogin no
       AllowUsers deploy
-      AllowTcpForwarding no
-      X11Forwarding no
+      DisableForwarding yes
 
 runcmd:
   - [ufw, default, deny, incoming]                # WHAT: everything closed by default. WHY: open only what's needed

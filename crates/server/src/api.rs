@@ -2191,7 +2191,7 @@ async fn add_notice(
 ) -> Answer<Json<ChangeNotice>> {
     let who = administrator(&server, &headers)?;
     let url = asked.url.trim().to_string();
-    crate::notices::acceptable(&url).map_err(Denied::wrong)?;
+    crate::notices::acceptable_here(&url, server.config.in_the_cloud()).map_err(Denied::wrong)?; // WHAT: in the cloud, a public address only. WHY: review M1
     let notice = ChangeNotice {
         id: fresh_id("ntc"),
         url,
@@ -3983,8 +3983,7 @@ async fn join(
                 ),
             ));
         }
-        server.patience.right(&counted); // WHAT: a live invitation, so not a guess. WHY: `begin` counted the try in advance.
-        invited = Some(invite);
+        invited = Some(invite); // WHAT: a live invitation. WHY: the count is cleared only once its email matches (below): review L4, a holder of one live invitation could otherwise clear their own count between guesses
     }
 
     let role = match invited.as_ref() {
@@ -3999,7 +3998,7 @@ async fn join(
             // A code with a date that has gone by is not a code. Checked
             // before the code itself and answered the same way, so somebody
             // guessing cannot tell a wrong code from an expired one.
-            if join_has_run_out(&server) {
+            if join_has_run_out(&server) || (server.config.in_the_cloud() && join_runs_out(&server).is_none()) { // WHAT: run out, or in the cloud never given a date. WHY: review L3: a code with no date is never live on the internet
                 // WHAT: counted already. WHY: `begin` counted this try.
                 record(
                     &server,
@@ -4020,12 +4019,14 @@ async fn join(
             // taking anybody, so guessing tells nobody anything.
             if !auth::secret_matches(&body.code, &code) {
                 // WHAT: counted already. WHY: `begin` counted this try.
+                if refusal_worth_a_line(&server, &format!("join:{counted}")) { // WHAT: at most a line a minute an address. WHY: review L4: every wrong code wrote a line, and the log is on the server's own disk
                 record(
                     &server,
                     &crate::audit::Entry::new(crate::audit::action::SIGN_IN_REFUSED, "") // WHAT: the audit line, lent to the log. WHY: written there, not kept
                         .saying("the join code did not match")
                         .from(from.clone()),
                 );
+                }
                 return Err(Denied(
                     StatusCode::FORBIDDEN,
                     Problem::new(
@@ -4062,11 +4063,19 @@ async fn join(
     // one forwarded email is a spare account for whoever got it.
     if let Some(invite) = invited.as_ref() {
         if !invite.email.trim().is_empty() && invite.email.trim().to_lowercase() != email {
-            return Err(Denied::wrong(format!(
-                "That invitation is for {}. Ask for one of your own.",
-                invite.email
-            )));
+            if refusal_worth_a_line(&server, &format!("invite-email:{counted}")) {
+                record(
+                    &server,
+                    &crate::audit::Entry::new(crate::audit::action::SIGN_IN_REFUSED, &invite.email)
+                        .saying("an invitation was used with another email address")
+                        .from(from.clone()),
+                ); // WHAT: written, at most a line a minute an address. WHY: a forwarded invitation tried by somebody else is the case the binding is for
+            }
+            return Err(Denied::wrong(
+                "That invitation is for somebody else's email address. Ask for one of your own.",
+            )); // WHAT: refused, the try still counted. WHY: review L4: the bound address is never named, and a wrong email doesn't clear the caller's count
         }
+        server.patience.right(&counted); // WHAT: a live invitation for this email, so not a guess. WHY: `begin` counted the try in advance
         if let Some(account) = account_by_email(&server, &email)? {
             return new_computer(&server, &headers, invite, account, &body.password, device.as_ref(), &from).await; // WHAT: somebody with an account here, on a computer the office doesn't know. WHY: in the cloud a computer can't ask from the office network, so an invitation and the person's own password let it in
         }
@@ -4086,7 +4095,8 @@ async fn join(
     let id = fresh_id("usr");
     let created = now();
 
-    let taken = server
+    let invite_code = invited.as_ref().map(|i| i.code.clone()); // WHAT: the invitation's code, when joining by one. WHY: used up in the same step the account is made
+    let (taken, spent) = server
         .store
         .with(|db| {
             let already: i64 = db.query_row(
@@ -4095,17 +4105,32 @@ async fn join(
                 |r| r.get(0),
             )?;
             if already > 0 {
-                return Ok(true);
+                return Ok((true, false));
+            }
+            if let Some(code) = invite_code.as_deref() {
+                let used = db.execute(
+                    "UPDATE invites SET used = ?1, used_by = ?2 WHERE code = ?3 AND used IS NULL",
+                    params![crate::audit::now(), id, code],
+                )?; // WHAT: the invitation marked used, under the same lock as the account. WHY: review: an invitation thrown away or used while the password was being hashed must not still make an account
+                if used != 1 {
+                    return Ok((false, true)); // WHAT: gone meanwhile. WHY: refused below, nothing made
+                }
             }
             db.execute(
                 "INSERT INTO people (id, name, email, password, role, created)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![id, name, email, hashed, auth::role_name(role), created],
             )?;
-            Ok(false)
+            Ok((false, false))
         })
         .map_err(|e| Denied::broke("make that account", e))?;
 
+    if spent {
+        return Err(Denied(
+            StatusCode::FORBIDDEN,
+            Problem::new("wrong_code", "That code is not right. Ask whoever set the server up for another one."),
+        )); // WHAT: the invitation went while this join was under way. WHY: an invitation lets one person in, once
+    }
     if taken {
         return Err(Denied(
             StatusCode::CONFLICT,
@@ -4117,17 +4142,9 @@ async fn join(
         ));
     }
 
-    // Used up, and only once. `use_invite` returns false when somebody got
-    // there first, which is what makes it single-use even if two people press
-    // at the same moment -- and if that happens the account has already been
-    // made, so the honest thing is to let them in and say so in the log
-    // rather than leave somebody with a password and no account.
-    if let Some(invite) = invited.as_ref() {
-        match server.store.use_invite(&invite.code, &id) {
-            Ok(true) => {}
-            Ok(false) => tracing::warn!("{email} used an invitation that was already spent"),
-            Err(e) => tracing::error!("could not mark an invitation used: {e}"),
-        }
+    // Used up, and only once: marked in the same step the account was made,
+    // so two people pressing at the same moment can't both use it.
+    if invited.is_some() {
         record(
             &server,
             &crate::audit::Entry::new(crate::audit::action::USED_INVITATION, &email) // WHAT: the audit line, lent to the log. WHY: written there, not kept
@@ -4186,6 +4203,14 @@ async fn new_computer(
     let counted = crate::patience::counted_as(from); // WHAT: the caller's address as counted. WHY: as sign_in
     let account_key = if from_outside(headers) { format!("{email}\u{1}outside") } else { email.clone() }; // WHAT: the account counted apart from outside. WHY: as sign_in, so a stranger can't make the office wait
     if let Err(owed) = server.patience.begin_keeping(crate::patience::SIGNING_IN, &[account_key.as_str(), counted.as_str()], &[account_key.as_str()]) {
+        if refusal_worth_a_line(server, &format!("wait:{counted}")) {
+            record(
+                server,
+                &crate::audit::Entry::new(crate::audit::action::SIGN_IN_REFUSED, &email)
+                    .saying("too many wrong tries, with an invitation for a new computer")
+                    .from(from.to_string()),
+            ); // WHAT: written once a minute an address. WHY: as sign_in writes it
+        }
         return Err(Denied(StatusCode::TOO_MANY_REQUESTS, Problem::new("too_many", crate::patience::refusal(owed)))); // WHAT: refused, saying how long to wait. WHY: a password guessed through an invitation is held to the sign-in limit
     }
     if !auth::password_matches_in_turn(password, &stored).await {
@@ -4280,7 +4305,7 @@ async fn make_invite(
             Problem::new("too_many_invitations", format!("{waiting} invitations are already waiting. Throw away the ones nobody will use first.")),
         )); // WHAT: refused. WHY: nobody can grow the table without end
     }
-    let code = auth::readable_secret();
+    let code = auth::invitation_secret(); // WHAT: a longer code than the join code. WHY: review L4: it is pasted, never typed, so it can carry 32 more bits
     let expires = in_days(days);
     server
         .store
@@ -4332,7 +4357,7 @@ pub fn invite_admin_here(store: &Store, email: &str, days: Option<u32>) -> anyho
         anyhow::bail!("an invitation lasts {} days at most", crate::cloud::LONGEST_INVITE_DAYS); // WHAT: refused. WHY: as any invitation
     }
     crate::devices::note_began(store, time::OffsetDateTime::now_utc()); // WHAT: the device list's beginning written before the first account. WHY: review L2: a fresh server never counts as upgraded
-    let code = auth::readable_secret(); // WHAT: the code. WHY: the whole of what is handed over
+    let code = auth::invitation_secret(); // WHAT: the code, an invitation's length. WHY: the whole of what is handed over
     let expires = in_days(days); // WHAT: when it runs out. WHY: kept with it
     store.make_invite(&code, &email, "", auth::role_name(Role::Admin), "the server console", &expires)?; // WHAT: kept, as an administrator's. WHY: only this console makes one
     store.audit(
@@ -4355,6 +4380,7 @@ async fn list_invites(
         .invites_outstanding()
         .map_err(|e| Denied::broke("list the invitations", e))?
         .into_iter()
+        .filter(|i| i.role != auth::role_name(Role::Admin)) // WHAT: an administrator's invitation, made on the server itself, never listed. WHY: review L5: anybody signed in as an administrator on an ordinary computer could read its code and come back in on an admin computer
         .map(|i| hub::Invitation {
             code: i.code,
             email: i.email,
@@ -4497,6 +4523,9 @@ async fn change_joining(
     }
     if let Some(days) = body.days {
         until = if days == 0 { String::new() } else { in_days(days) };
+    }
+    if cloud && how == "code" && until.is_empty() {
+        until = in_days(crate::cloud::CODE_DAYS); // WHAT: a code kept from before, with no date, given a week. WHY: review L3: in the cloud a live code always runs out
     }
 
     let keep = |key: &str, value: &str| -> Answer<()> {

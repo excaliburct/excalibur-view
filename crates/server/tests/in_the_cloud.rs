@@ -924,3 +924,103 @@ fn an_administrators_invitation_is_made_only_for_an_address_and_a_month_at_most(
         ("admin", "owner@acme.test")
     );
 }
+
+#[test]
+fn a_code_with_no_date_is_never_live_in_the_cloud() {
+    let cloud = start(|store| {
+        store.set_setting("joining", "closed").unwrap(); // WHAT: closed, as an office's data might arrive. WHY: the code below waits unused
+        store
+            .set_setting("join_code", "beam-brace-camber-deck-flange-1a2b")
+            .unwrap(); // WHAT: an old code with no date. WHY: review L3
+    });
+    assert!(
+        !cloud
+            .store()
+            .setting("join_until")
+            .unwrap()
+            .unwrap_or_default()
+            .is_empty(),
+        "the start dates any code kept with no date, joining closed or not"
+    ); // WHAT: dated at the start. WHY: review L3
+    let (sam, sams) = first_admin(&cloud); // WHAT: the administrator. WHY: changes joining below
+    cloud.store().set_setting("join_until", "").unwrap(); // WHAT: the date taken off again, by hand. WHY: the two later guards are proven on their own
+    let late = cloud.call(&Call { from: Some("203.0.113.70"), body: Some(json!({"code": "beam-brace-camber-deck-flange-1a2b", "name": "G", "email": "g@x.test", "password": PASSWORD})), ..Call::new("POST", "/api/v1/join") }); // WHAT: the undated code, while joining is closed. WHY: refused anyway
+    assert_eq!(late.status, 403, "{}", late.body);
+    let opened = cloud.call(&Call {
+        token: Some(&sam),
+        device: Some(&sams),
+        body: Some(json!({"how": "code"})),
+        ..Call::new("POST", "/api/v1/admin/joining")
+    }); // WHAT: joining by code, the old code kept. WHY: review L3: it came back with no date
+    assert_eq!(opened.status, 200, "{}", opened.body);
+    assert!(
+        !opened.body["until"].as_str().unwrap_or_default().is_empty(),
+        "the kept code is given a date: {}",
+        opened.body
+    ); // WHAT: dated. WHY: in the cloud a live code always runs out
+    cloud.store().set_setting("join_until", "").unwrap(); // WHAT: undated once more. WHY: the join's own refusal, proven on its own
+    let undated = cloud.call(&Call { from: Some("203.0.113.71"), body: Some(json!({"code": "beam-brace-camber-deck-flange-1a2b", "name": "G", "email": "g@x.test", "password": PASSWORD})), ..Call::new("POST", "/api/v1/join") }); // WHAT: the code with no date, joining by code. WHY: never live in the cloud
+    assert_eq!(undated.status, 403, "{}", undated.body);
+}
+
+#[test]
+fn a_live_invitation_never_clears_its_holders_count_with_somebody_elses_email() {
+    let cloud = start(|_| {});
+    let (sam, sams) = first_admin(&cloud);
+    let code = invite(&cloud, &sam, &sams, "dana@acme.test", "estimator"); // WHAT: a real invitation. WHY: its holder tries to use it to reset their count
+    let guess = |n: u32| {
+        cloud.call(&Call { from: Some("203.0.113.80"), body: Some(json!({"code": format!("beam-beam-beam-beam-beam-{n:04x}"), "name": "G", "email": "g@x.test", "password": PASSWORD})), ..Call::new("POST", "/api/v1/join") }).status
+    }; // WHAT: a guess from one caller. WHY: below
+    assert_eq!((guess(1), guess(2)), (403, 403)); // WHAT: two of the three free tries spent. WHY: the third is the invitation below
+    let other = cloud.call(&Call {
+        from: Some("203.0.113.80"),
+        body: Some(join(
+            &code,
+            "G",
+            "someone@else.test",
+            PASSWORD,
+            &computer(7),
+        )),
+        ..Call::new("POST", "/api/v1/join")
+    }); // WHAT: the live invitation with somebody else's email. WHY: review L4: it cleared the count
+    assert_eq!(other.status, 400, "{}", other.body); // WHAT: refused, the invitation reached. WHY: the case under test
+    assert!(
+        !other.body.to_string().contains("dana@acme.test"),
+        "the bound address is never named: {}",
+        other.body
+    ); // WHAT: no address in the answer. WHY: review L4
+    assert_eq!(guess(3), 429, "the caller's count was not cleared"); // WHAT: still waiting. WHY: the count is cleared only by an invitation used with its own email
+}
+
+#[test]
+fn an_administrators_invitation_is_never_listed_and_invitations_are_long() {
+    let cloud = start(|_| {});
+    let (sam, sams) = first_admin(&cloud);
+    let (admin_code, _) =
+        hyperview_server::api::invite_admin_here(&cloud.store(), "boss@acme.test", None).unwrap(); // WHAT: a second administrator's invitation, made on the server. WHY: review L5
+    let code = invite(&cloud, &sam, &sams, "dana@acme.test", "estimator"); // WHAT: an ordinary invitation. WHY: listed
+    let listed = cloud.call(&Call {
+        token: Some(&sam),
+        device: Some(&sams),
+        ..Call::new("GET", "/api/v1/admin/invites")
+    }); // WHAT: the list. WHY: below
+    let codes: Vec<&str> = listed
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["code"].as_str())
+        .collect(); // WHAT: the codes listed. WHY: checked
+    assert_eq!(
+        codes,
+        vec![code.as_str()],
+        "only the ordinary invitation is listed"
+    ); // WHAT: the administrator's invitation left out. WHY: review L5: anybody signed in as an administrator on an ordinary computer could read it
+    for made in [code.as_str(), admin_code.as_str()] {
+        assert_eq!(
+            made.split('-').count(),
+            7,
+            "{made}: five words and two hex groups"
+        ); // WHAT: the longer shape. WHY: review L4: an invitation is pasted, so it carries 32 more bits
+    }
+}

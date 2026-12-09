@@ -41,6 +41,19 @@ const AGAIN_AFTER: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(
 ///
 /// A sentence saying why the address is refused.
 pub fn acceptable(url: &str) -> Result<(), String> {
+    acceptable_here(url, false) // WHAT: as an office's own server judges it. WHY: the office's network and this machine stay allowed there
+}
+
+/// [`acceptable`], for a server in Excalibur's cloud when `cloud`: there a
+/// notice goes to a public address only, never to this machine or a private
+/// network, since nothing of the company's lives beside its cloud server and
+/// the machine's own services (the web front's settings among them) are no
+/// program's to be told.
+///
+/// # Errors
+///
+/// A sentence saying why the address is refused.
+pub fn acceptable_here(url: &str, cloud: bool) -> Result<(), String> {
     let url = url.trim();
     let scheme_ok = url.starts_with("https://") || url.starts_with("http://");
     if !scheme_ok || url.len() > 2000 || url.contains(char::is_whitespace) {
@@ -56,21 +69,38 @@ pub fn acceptable(url: &str) -> Result<(), String> {
     let read_as = match url::Url::parse(url).ok().and_then(|u| u.host().map(|h| h.to_owned())) {
         Some(url::Host::Ipv4(v4)) => Some(std::net::IpAddr::V4(v4)), // WHAT: the host as the address library reads it. WHY: `2852039166`, `0xa9fea9fe` and `169.254.43518` are all 169.254.169.254 to it, and to the connection.
         Some(url::Host::Ipv6(v6)) => Some(std::net::IpAddr::V6(v6)), // WHAT: likewise for IPv6. WHY: the same.
-        _ => host.parse::<std::net::IpAddr>().ok(), // WHAT: a name, or nothing the library could read. WHY: a name is checked again when it is looked up (`only_allowed`).
+        _ => host.parse::<std::net::IpAddr>().ok(), // WHAT: a name, or nothing the library could read. WHY: a name is checked again when it is looked up (`only_allowed_here`).
     };
     if read_as.is_some_and(never_a_notice) {
         return Err("That address is never another program's: link-local and 'any' addresses, where a cloud machine keeps its own secrets, are refused.".into()); // WHAT: refused. WHY: an administrator's session, or a stolen one, must not point the server at its own cloud metadata.
     }
+    let local = matches!(host.trim_end_matches('.').to_ascii_lowercase().as_str(), "localhost") || read_as.is_some_and(this_machine_or_private); // WHAT: this machine, by name or address, or a private network. WHY: judged only in the cloud, below
+    if cloud && local {
+        return Err("This server is in Excalibur's cloud: a notice goes to a public address, never to this machine or a private network.".into()); // WHAT: refused. WHY: review M1: an administrator pointed a notice at the web front's own settings on this machine and stopped it
+    }
     hub::web::outbound("Sending change notices", url)
+}
+
+/// This machine (loopback) or a private network: 10/8, 172.16/12,
+/// 192.168/16, 100.64/10 and fc00::/7.
+fn this_machine_or_private(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64), // WHAT: loopback, the private ranges and the carrier's shared range. WHY: none is a company's program reachable from a cloud server
+        std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => this_machine_or_private(std::net::IpAddr::V4(v4)), // WHAT: an IPv4 address written as IPv6. WHY: judged as itself
+            None => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00, // WHAT: loopback and unique-local. WHY: the same
+        },
+    }
 }
 
 /// Looks a notice's host up and keeps only the addresses a notice may go
 /// to. Checking the address as typed was not enough: a name can be made to
 /// look up to 169.254.169.254, and can change what it looks up to between the
 /// check and the send. The connection is made only to what this returns.
-fn only_allowed(netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
+/// The same, leaving out this machine and private networks too when `cloud`.
+fn only_allowed_here(netloc: &str, cloud: bool) -> std::io::Result<Vec<std::net::SocketAddr>> {
     use std::net::ToSocketAddrs; // WHAT: the system's look-up. WHY: what the connection would use anyway.
-    let found: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.filter(|at| !never_a_notice(at.ip())).collect(); // WHAT: every address it looks up to, less the refused ones. WHY: only those are connected to.
+    let found: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.filter(|at| !never_a_notice(at.ip()) && !(cloud && this_machine_or_private(at.ip()))).collect(); // WHAT: every address it looks up to, less the refused ones (in the cloud, this machine and private networks too). WHY: only those are connected to; a name made to look up to 127.0.0.1 is refused at the connection
     if found.is_empty() {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "that address is never another program's (link-local or 'any')")); // WHAT: nothing left. WHY: refused, never sent.
     }
@@ -139,7 +169,7 @@ pub fn changed(server: &Shared, set: &str) {
                 pending.remove(&key);
             }
             let Some(body) = body_for(&server, &set) else { return };
-            let status = deliver(&url, &secret, "markups.changed", &body);
+            let status = deliver(&url, &secret, "markups.changed", &body, server.config.in_the_cloud());
             record(&server, &id, &status);
         });
     }
@@ -169,7 +199,7 @@ pub fn test(server: &Shared, id: &str) -> Result<String, String> {
         "server": server.config.name,
         "at": crate::api::now(),
     });
-    let status = deliver(&url, &secret, "ping", &body.to_string());
+    let status = deliver(&url, &secret, "ping", &body.to_string(), server.config.in_the_cloud());
     record(server, id, &status);
     Ok(status)
 }
@@ -208,11 +238,14 @@ fn body_for(server: &Shared, set: &str) -> Option<String> {
 }
 
 /// Sends one notice, trying again twice. `delivered`, or what went wrong.
-fn deliver(url: &str, secret: &str, event: &str, body: &str) -> String {
+fn deliver(url: &str, secret: &str, event: &str, body: &str, cloud: bool) -> String {
     if let Err(why) = hub::web::outbound("Sending change notices", url) {
         return why;
     }
-    let agent = hub::web::agent().timeout(Duration::from_secs(15)).redirects(0).resolver(only_allowed).build(); // WHAT: no redirects followed, and only allowed addresses connected to. WHY: a notice goes to the address an administrator gave, never to one an answer names or one a name was made to look up to.
+    if let Err(why) = acceptable_here(url, cloud) {
+        return why; // WHAT: an address kept before the server moved to the cloud, judged again. WHY: never sent to this machine from the cloud
+    }
+    let agent = hub::web::agent().timeout(Duration::from_secs(15)).redirects(0).resolver(move |netloc: &str| only_allowed_here(netloc, cloud)).build(); // WHAT: no redirects followed, and only allowed addresses connected to. WHY: a notice goes to the address an administrator gave, never to one an answer names or one a name was made to look up to.
     let signature = format!("sha256={}", sign(secret, body.as_bytes()));
     let mut last = String::new();
     for attempt in 0..=AGAIN_AFTER.len() {
@@ -288,9 +321,14 @@ mod tests {
             assert!(super::acceptable(refused).is_err(), "{refused} was taken: it is 169.254.169.254 or 0.0.0.0 written another way"); // WHAT: the metadata address written as the address library and the connection read it. WHY: checked only as typed, these went straight past.
         }
         for refused in ["169.254.169.254:80", "[fe80::1]:80", "0.0.0.0:80"] {
-            assert!(super::only_allowed(refused).is_err(), "{refused} would be connected to"); // WHAT: what a name looked up to, refused at the connection. WHY: a name can be made to look up to anything, and to change between the check and the send.
+            assert!(super::only_allowed_here(refused, false).is_err(), "{refused} would be connected to"); // WHAT: what a name looked up to, refused at the connection. WHY: a name can be made to look up to anything, and to change between the check and the send.
         }
-        assert!(super::only_allowed("127.0.0.1:5000").is_ok(), "this machine is still allowed"); // WHAT: FabWire on the server itself. WHY: where notices go.
+        assert!(super::only_allowed_here("127.0.0.1:5000", false).is_ok(), "this machine is still allowed"); // WHAT: FabWire on the server itself. WHY: where notices go.
+        for refused_in_the_cloud in ["http://127.0.0.1:2019/stop", "http://localhost:2019/load", "http://[::1]:2019/", "http://10.0.0.7:8080/notice", "http://192.168.1.4/x", "http://[fd00::1]/x", "http://2130706433:2019/stop"] {
+            assert!(super::acceptable_here(refused_in_the_cloud, true).is_err(), "{refused_in_the_cloud} was taken in the cloud"); // WHAT: this machine and private networks, refused in the cloud. WHY: review M1: the web front's settings answer on this machine
+        }
+        assert!(super::only_allowed_here("127.0.0.1:2019", true).is_err(), "this machine is never connected to from the cloud"); // WHAT: refused at the connection too. WHY: a name made to look up to 127.0.0.1
+        assert!(super::acceptable_here("https://hooks.example.com/excalibur", true).is_ok(), "a public address is still taken in the cloud"); // WHAT: allowed. WHY: where a company's program answers
         for allowed in ["http://10.0.0.7:8080/notice", "http://127.0.0.1:5000/hook", "https://[2001:db8::1]/x", "https://fabwire.example.lan/hooks/excalibur"] {
             assert!(super::acceptable(allowed).is_ok(), "{allowed} was refused"); // WHAT: the office's own network and this machine. WHY: where the programs a notice is for live.
         }
