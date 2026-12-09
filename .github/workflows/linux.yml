@@ -77,7 +77,7 @@ jobs:
       - name: Build the program
         env:
           RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=crate"  # WHAT: this machine's workspace path kept out of the binary. WHY: only CI knows it (reverse-engineering hardening, 2026-11-11)
-        run: cargo build --release -p hyperview
+        run: cargo build --release -p hyperview -p hyperview-server  # WHAT: the desktop program and the Office Server for Linux. WHY: the server is what Excalibur's cloud servers run (docs/CLOUD-HOSTING.md)
 
       - name: Name it the way it ships
         id: files
@@ -87,9 +87,10 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir -p out
           cp target/release/hyperview out/ExcaliburView-linux
-          chmod 755 out/ExcaliburView-linux
+          cp target/release/hyperview-server out/ExcaliburView-Server-linux
+          chmod 755 out/ExcaliburView-linux out/ExcaliburView-Server-linux
           ls -l out
-          sha256sum out/ExcaliburView-linux
+          sha256sum out/ExcaliburView-linux out/ExcaliburView-Server-linux
 
       # The one file the PC picks up, named for the version, the way the
       # Windows and Mac halves are.
@@ -98,6 +99,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # WHAT: v4.6.2, 2025-03-19. WHY: pinned by commit, so a moved tag can never change what runs here.
         with:
           name: linux-${{ steps.files.outputs.version }}
-          path: out/ExcaliburView-linux
+          path: |
+            out/ExcaliburView-linux
+            out/ExcaliburView-Server-linux
           if-no-files-found: error
           retention-days: 30

@@ -367,6 +367,15 @@ def linux_build_from_github(version, token, any_commit=False):
     return None
 
 
+def linux_server_beside(linux):
+    """The Office Server for Linux that the same Linux build made, beside its
+    desktop program, or None. Only a file named exactly as it ships counts."""
+    if not linux:
+        return None  # WHAT: no Linux build at all. WHY: nothing beside it
+    beside = os.path.join(os.path.dirname(linux), "ExcaliburView-Server-linux")  # WHAT: where the Linux build workflow puts it. WHY: one artifact holds both
+    return beside if os.path.isfile(beside) else None  # WHAT: there, or none. WHY: a release from an older build goes out without it
+
+
 def version_in_cargo():
     with open(os.path.join(ROOT, "Cargo.toml"), encoding="utf-8") as f:
         for line in f:
@@ -534,6 +543,7 @@ def main():
         else:
             say("  None for this version. On GitHub, open the Linux build workflow and press")
             say("  Run workflow to include Linux; this release goes out without it otherwise.")
+    linux_server = linux_server_beside(linux)  # WHAT: the Linux Office Server from the same build, if it is there. WHY: one build, both programs
 
     say()
     say(bold(f"Excalibur View {version}"))
@@ -546,6 +556,7 @@ def main():
     say(f"  Mac update     {shorten(mac_zip)}{'  (from this computer)' if from_disk else ''}")
     say(f"  Mac download   {shorten(mac_dmg)}")
     say(f"  Linux          {shorten(linux)}")
+    say(f"  Linux server   {shorten(linux_server)}")  # WHAT: the cloud's server program, if GitHub built it. WHY: shown before anything is signed
     say()
 
     if promote:
@@ -618,6 +629,8 @@ def main():
         args += ["--mac-zip", mac_zip, "--mac-dmg", mac_dmg]
     if linux:
         args += ["--linux", linux]
+    if linux_server:
+        args += ["--linux-server", linux_server]  # WHAT: the Office Server for Linux, signed with the rest. WHY: Excalibur's cloud servers take it (docs/CLOUD-HOSTING.md)
 
     if run(args) != 0:
         stop("The release stopped before publishing.",
