@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# WHAT: runs one of the Office Server's own console commands on this machine, as the server's account with the server's settings:
+#         sudo excalibur-view-console --invite-admin owner@acme.com [days]   the company's first administrator's invitation
+#         sudo excalibur-view-console --make-admin 29AC6B9DEFA9              a computer made the admin computer
+#         sudo excalibur-view-console --offsite-backup                       an off-site backup now
+#         sudo excalibur-view-console --offsite-drill --identity F --scratch D   the restore drill (excalibur-view-restore-test runs it)
+#         sudo excalibur-view-console --move-cad /var/lib/excalibur-view/move-in/cad-data          an Excalibur CAD server's drawings moved in
+#         sudo excalibur-view-console --move-archetype /var/lib/excalibur-view/move-in/arch-data   an Archetype server's jobs moved in
+#       Only these and the device list's other console commands; never a second server. Installed as /usr/local/sbin/excalibur-view-console.
+# WHY: docs/CLOUD-HOSTING.md; the commands read and write the server's own data, so they run as its account, never as root, and see
+#      exactly the settings the service sees
+set -euo pipefail  # WHAT: stop at the first error. WHY: a command must not run with half its settings
+
+if [[ "$(id -u)" -ne 0 ]]; then echo "Run it with sudo, like: sudo excalibur-view-console --invite-admin owner@acme.com" >&2; exit 2; fi  # WHAT: root needed. WHY: it reads the settings and becomes the server's account
+case "${1:-}" in
+  --invite-admin|--make-admin|--reset-admins|--reopen-claim|--upgrade-grace|--offsite-backup|--offsite-drill|--move-cad|--move-archetype) ;;  # WHAT: the console commands, the CAD and Archetype move-ins among them. WHY: each reads or writes the server's own data; one cloud server carries View, CAD and Archetype (Creede, 2026-12-09)
+  *) echo "Use one of: --invite-admin <email> [days] | --make-admin <code> | --reset-admins | --upgrade-grace <days> | --offsite-backup | --offsite-drill ... | --move-cad <folder> | --move-archetype <folder>" >&2; exit 2 ;;  # WHAT: refused. WHY: never a second server, never anything else
+esac
+program=/opt/excalibur-view/current/hyperview-server  # WHAT: the release that runs. WHY: the same program as the service
+if [[ ! -x "$program" ]]; then echo "No release is installed yet. Send one with deploy/cloud/publish.sh first." >&2; exit 2; fi  # WHAT: refused. WHY: plain words
+set -a  # WHAT: every setting read below is passed on. WHY: the program reads them from its environment
+# shellcheck disable=SC1091
+. /etc/excalibur-view/view.env  # WHAT: the plain settings. WHY: the same data folder, work folder and target as the service
+# shellcheck disable=SC1091
+. /etc/excalibur-view/secrets.env  # WHAT: the secrets. WHY: the same as the service
+set +a  # WHAT: back to normal. WHY: nothing else is passed on
+cd /var/lib/excalibur-view  # WHAT: the service's own folder. WHY: nothing is written anywhere else
+export HOME=/var/lib/excalibur-view  # WHAT: the account's home. WHY: rclone and age look there for nothing else
+# WHAT: the command, as the server's account, in a session of its own with no terminal: input from nothing, output passed through cat.
+# WHY: its files stay its own; review L2: anything the server's account can change (its programs, age and rclone) never holds the
+#      operator's terminal, so it can't type into the operator's shell after sudo returns
+setsid --wait setpriv --reuid=hyperview --regid=hyperview --clear-groups --no-new-privs -- "$program" "$@" < /dev/null 2>&1 | cat
+exit "${PIPESTATUS[0]}"  # WHAT: the command's own exit code. WHY: callers (backup.sh, restore-test.sh) tell success from failure by it

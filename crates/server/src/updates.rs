@@ -130,6 +130,8 @@ pub enum Outcome {
     /// A newer server came out after this office's updates ended. The office
     /// keeps the version it has, which keeps working.
     NotCovered(String),
+    /// In the cloud: a new server, checked and left for root to put in.
+    ServerStaged(String),
     /// Something went wrong, said in words. Nothing was changed.
     Trouble(String),
 }
@@ -226,6 +228,7 @@ fn describe(outcome: &Outcome) -> String {
         Outcome::UpToDate => "up to date".into(),
         Outcome::Offered(v) => format!("version {v} is on offer to the seats"),
         Outcome::ServerReplaced(v) => format!("the server is updating itself to {v}"),
+        Outcome::ServerStaged(v) => format!("server version {v} is checked and waiting for the machine to put it in"),
         Outcome::NotCovered(v) => format!(
             "server version {v} came out after this office's updates ended; it stays on {VERSION}, which keeps working"
         ),
@@ -271,6 +274,17 @@ pub fn check_with(server: &Server, feed: &Feed, trusted: &hub::update::Trusted) 
                     };
                 }
                 not_covered = Some(release.version.clone());
+            }
+        }
+    }
+
+    if server.config.in_the_cloud() {
+        if let Some(release) = found.published.server_for(SERVER_PLATFORM).filter(|r| crate::cloud::wants(server, r)) {
+            match download(release, &found, feed, trusted).and_then(|bytes| {
+                crate::cloud::stage_for_root(&server.config.data, &server.config.cloud_update_state, release, &bytes)
+            }) {
+                Ok(()) => return Outcome::ServerStaged(release.version.clone()), // WHAT: checked and left for root. WHY: root checks it again and puts it in (crate::cloud)
+                Err(why) => tracing::warn!("server version {}: {why}", release.version), // WHAT: said, and the seats' versions looked at all the same. WHY: a server update stuck with root must never hold the office's computers back
             }
         }
     }

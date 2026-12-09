@@ -1,0 +1,58 @@
+# WHAT: one company's Excalibur View Office Server as a systemd service: runs the current release as the hyperview user in cloud
+#       mode (HYPERVIEW_CLOUD=on), reads its plain settings and its secrets, restarts if it stops, and is boxed in so it can
+#       write only its own folder.
+# WHY: docs/CLOUD-HOSTING.md; it starts at boot with nobody logged in, and a fault in it can't reach the rest of the machine
+[Unit]
+Description=Excalibur View Office Server (cloud)
+# WHAT: started once the network is up. WHY: it fetches seat updates and sends backups
+After=network-online.target
+Wants=network-online.target
+# WHAT: starts only once its folder's mount (the data volume, when there is one) is in place. WHY: never writes to the boot disk under a volume that didn't mount
+RequiresMountsFor=/var/lib/excalibur-view
+# WHAT: at most 10 starts in 5 minutes. WHY: a release that can't start stops being retried in a loop; root's update script goes back
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+# WHAT: a plain long-running program. WHY: it serves until stopped
+Type=simple
+# WHAT: its own account, no login. WHY: it owns only its data
+User=hyperview
+Group=hyperview
+# WHAT: its own folder as the working folder. WHY: nothing is written anywhere else
+WorkingDirectory=/var/lib/excalibur-view
+# WHAT: the current release, in the foreground. WHY: systemd watches it; root's update script points "current" at each new release
+ExecStart=/opt/excalibur-view/current/hyperview-server --console
+# WHAT: the plain settings, then the secrets. WHY: written by setup.sh and excalibur-view-secrets
+EnvironmentFile=/etc/excalibur-view/view.env
+EnvironmentFile=/etc/excalibur-view/secrets.env
+# WHAT: started again 5 s after it stops, whatever the reason. WHY: the office keeps working
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+# WHAT: the box it runs in. WHY: no new privileges, its own /tmp, the system and every home read-only or hidden, only its folder written
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/excalibur-view
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+# WHAT: every file it makes is its own alone. WHY: the drawings and the database are nobody else's to read
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

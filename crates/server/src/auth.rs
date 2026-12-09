@@ -587,10 +587,12 @@ const WORDS: &[&str] = &[
     "plate", "purlin", "rebar", "shim", "splice", "stud", "truss", "washer", "weld", "web",
 ];
 
-/// A secret in that shape. Five words and four hex digits is about a hundred
-/// thousand million million guesses; it is not a password hash's worth of
+/// A secret in that shape. Five words from 28 and four hex digits is about a
+/// million million guesses (`2^40`); it is not a password hash's worth of
 /// strength and is not meant to be, because it is the thing that decides who
-/// may *ask* for an account rather than the thing that protects one.
+/// may *ask* for an account rather than the thing that protects one, and every
+/// guess at it waits (`crate::patience`). Invitations, which are pasted rather
+/// than typed, get [`invitation_secret`].
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn readable_secret() -> String {
     let mut rng = rand::thread_rng();
@@ -600,6 +602,15 @@ pub fn readable_secret() -> String {
     }
     let tail: u16 = rand::Rng::gen_range(&mut rng, 0x1000..0xffff);
     format!("{}-{tail:04x}", out.join("-"))
+}
+
+/// An invitation's code: a readable secret and eight more hex digits, about
+/// `2^72` guesses. Pasted from a message, never typed, so it can be longer than
+/// a join code (security review L4).
+#[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
+pub fn invitation_secret() -> String {
+    let tail: u32 = rand::Rng::gen(&mut rand::thread_rng()); // WHAT: 32 random bits. WHY: added to the readable secret's 40
+    format!("{}-{tail:08x}", readable_secret()) // WHAT: the two together. WHY: one string, dashes between, as the join code reads
 }
 
 /// Two of those compared without letting the time taken say how much of one

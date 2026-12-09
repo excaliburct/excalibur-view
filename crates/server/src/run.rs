@@ -50,11 +50,13 @@ impl Serving {
 /// # Errors
 ///
 /// Fails when the address can't be listened on or serving stops with an error.
+#[allow(clippy::too_many_lines)] // WHAT: the whole server's start in one function. WHY: each step leans on the one before (settings checked, folders, store, listener, certificate, parts, serving); over 100 lines only since the cloud's start checks and its broadcast switch were added (0.8.4)
 pub async fn serve(
     config: Config,
     stop: impl std::future::Future<Output = ()> + Send + 'static,
     ready: impl FnOnce(&Serving),
 ) -> Result<()> {
+    crate::cloud::check_start(&config)?; // WHAT: the cloud's settings checked before anything else. WHY: a server meant for the cloud never starts listening to the internet by mistake
     std::fs::create_dir_all(&config.data)
         .with_context(|| format!("making {}", config.data.display()))?;
     crate::offsite::check_settings(&config.data, config.offsite_work.as_deref(), config.offsite_target.as_deref(), &config.offsite_at).context("the off-site backup's settings")?; // WHAT: refuse to start on a backup setting that doesn't read. WHY: a typo found now, not by a backup that never runs.
@@ -92,10 +94,11 @@ pub async fn serve(
     // it on once should not find their jobsite access gone because the box
     // rebooted overnight; and a sealed server refuses here exactly as it
     // refuses everywhere else.
-    if let Some((token, hostname)) = crate::tunnel::held(&server.store) {
+    if let Some((token, hostname)) = crate::tunnel::held(&server.store).filter(|_| !server.config.in_the_cloud()) {
         tracing::info!("remote access is on at {hostname}");
         crate::tunnel::start(&server.tunnel, &server.config.data, token, hostname);
-    }
+    } // WHAT: never in the cloud. WHY: a cloud server has its own address; a tunnel moved in with an office's data would be a second door
+    let cloud = server.config.in_the_cloud(); // WHAT: whether this server is in the cloud. WHY: it answers no broadcast
 
     // Answering for itself on the local network, so nobody in the office has to
     // be told an IP address. It is its own thread rather than a task because it
@@ -107,6 +110,9 @@ pub async fn serve(
     // Settled before the thread starts, so the first question does not race
     // two of them into making one each.
     let id = api::installation_id(&server);
+    if cloud {
+        tracing::info!("in Excalibur's cloud: answering the web front on this machine only, no broadcast"); // WHAT: said once. WHY: the log shows which way it started
+    } else {
     std::thread::Builder::new()
         .name("hyperview-announce".into())
         .spawn(move || {
@@ -125,6 +131,7 @@ pub async fn serve(
             });
         })
         .ok();
+    } // WHAT: the broadcast answered only outside the cloud. WHY: a cloud machine's network is a data centre's, not an office's
 
     let serving = Serving {
         address,

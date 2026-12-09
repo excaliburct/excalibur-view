@@ -173,6 +173,10 @@ pub enum Ask {
     StopFleet,
     /// Throw the join code away and make a new one.
     NewJoinCode,
+    /// One invitation made: (email, name, role).
+    MakeInvite { email: String, name: String, role: String }, // WHAT: an invitation asked for. WHY: Studio, Office, Invitations
+    /// One invitation thrown away, by its code.
+    DropInvite(String), // WHAT: taken back. WHY: likewise
     /// How many days the join code lasts from now. 0 means forever.
     JoinCodeDays(u32),
     /// `stable` or `early`.
@@ -393,6 +397,8 @@ pub enum Told {
     UpdateRefused(String),
     /// A key for another system, made: shown once, here, and never again.
     IntegrationKey(Box<hub::ApiKey>),
+    /// An invitation made: its code shown until it is put away.
+    InviteMade(Box<hub::Invitation>), // WHAT: the new invitation. WHY: the administrator copies its code
     /// The assistant app has been told about Hyperview. The sentence to show.
     AssistantConnected(String),
     /// A sync of this set did not go through. Only said when it was asked
@@ -447,6 +453,8 @@ pub struct Office {
     pub keys: Vec<hub::ApiKey>,
     /// Where the office tells other programs a takeoff changed.
     pub notices: Vec<hub::ChangeNotice>,
+    /// The invitations not used yet.
+    pub invites: Vec<hub::Invitation>, // WHAT: as the server lists them. WHY: the Office panel shows them
 }
 
 pub struct Link {
@@ -1841,6 +1849,23 @@ pub fn start(repaint: egui::Context) -> Link {
                             }
                         }
                     },
+                    Ask::MakeInvite { email, name, role } => match connected(&client) {
+                        Err(message) => say(&told, Told::Trouble(message)),
+                        Ok(client) => match client.invite(&email, &name, &role, None) {
+                            Ok(made) => {
+                                say(&told, Told::InviteMade(Box::new(made))); // WHAT: its code, to show. WHY: handed over by the administrator
+                                office(client, &told); // WHAT: the list read again. WHY: it shows the new one
+                            }
+                            Err(e) => say(&told, Told::Trouble(e.to_string())), // WHAT: why not, in the server's words. WHY: a bad address or too many waiting
+                        },
+                    },
+                    Ask::DropInvite(code) => match connected(&client) {
+                        Err(message) => say(&told, Told::Trouble(message)),
+                        Ok(client) => match client.drop_invite(&code) {
+                            Ok(_) => office(client, &told), // WHAT: the list read again. WHY: it is gone from it
+                            Err(e) => say(&told, Told::Trouble(e.to_string())),
+                        },
+                    },
                     Ask::NewJoinCode => match connected(&client) {
                         Err(message) => say(&told, Told::Trouble(message)),
                         Ok(client) => match client.change_joining(Some("code"), None, true) {
@@ -2122,6 +2147,7 @@ fn office(client: &Client, told: &Sender<Told>) {
     let keys = client.keys().unwrap_or_default();
     // A server from before change notices simply has none.
     let notices = client.notices().unwrap_or_default();
+    let invites = client.invites().unwrap_or_default(); // WHAT: the invitations not used yet; none from a server that can't say. WHY: listed in the Office panel
     match (client.joining(), client.update_settings()) {
         (Ok(joining), Ok(updates)) => {
             let _ = told.send(Told::Office(Box::new(Office {
@@ -2130,6 +2156,7 @@ fn office(client: &Client, told: &Sender<Told>) {
                 fleet,
                 keys,
                 notices,
+                invites,
             })));
         }
         (Err(e), _) | (_, Err(e)) => {

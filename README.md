@@ -295,6 +295,10 @@ server itself, or from a reverse proxy set up by hand on the same machine
 when `HYPERVIEW_BEHIND_PROXY=1` says so. The installed service makes its
 folder readable by the system and administrators only each time it starts.
 
+In Excalibur's cloud the same program runs with `HYPERVIEW_CLOUD=on` on one
+small Linux machine per company, behind its own HTTPS address; the kit that
+makes such a machine is `deploy/cloud/`, and `docs/CLOUD-HOSTING.md` says how.
+
 It serves the API on port 8714 and answers on the local network on 8715, so
 seats find it without anybody typing an address —
 `crates/server/tests/found_on_the_network.rs` is the end-to-end proof of that,

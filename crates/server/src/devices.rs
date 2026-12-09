@@ -1373,7 +1373,7 @@ fn keep(
     id: &str,
     from: &str,
     session: Option<&Carried>,
-    joined: Option<&str>,
+    joined: Option<(&str, bool)>, // WHAT: the code or invitation it joined with, and whether that makes it an admin computer. WHY: §5; an administrator's invitation made on the server is the cloud's first admin computer
     claim_until: Option<&str>,
 ) -> rusqlite::Result<Result<Outcome, Denied>> {
     let now_at = time::OffsetDateTime::now_utc(); // WHAT: now. WHY: written on the row
@@ -1418,8 +1418,8 @@ fn keep(
     };
     let (state_now, admin, how, by) = if let (true, Some(c)) = (carried, session) {
         (state::APPROVED, c.admin, How::Migrated, c.email.clone()) // WHAT: carried over; an administrator's seat as an admin device (the caller has already made it not one from outside). WHY: §5
-    } else if let Some(how_joined) = joined {
-        (state::APPROVED, false, How::Joined, how_joined.to_string()) // WHAT: let in by the code or invitation it joined with. WHY: §5
+    } else if let Some((how_joined, admin)) = joined {
+        (state::APPROVED, admin, How::Joined, how_joined.to_string()) // WHAT: let in by the code or invitation it joined with, an admin computer only by an administrator's invitation. WHY: §5
     } else if claimable(db, claim_until, now_at)? {
         (
             state::APPROVED,
@@ -1565,13 +1565,15 @@ pub(crate) fn proven_for_join(server: &Server, ask: &Ask) -> Answer<()> {
 }
 
 /// A join from outside that carried its computer's request: the computer
-/// let in, approved, by the code or invitation it joined with (§5).
-pub(crate) fn joined(server: &Server, ask: &Ask, from: &str, by: &str) -> Answer<()> {
+/// let in, approved, by the code or invitation it joined with (§5); an
+/// admin computer when `admin` (an administrator's invitation, which only the
+/// server's own console makes).
+pub(crate) fn joined(server: &Server, ask: &Ask, from: &str, by: &str, admin: bool) -> Answer<()> {
     let key = proven(server, ask, wire::unix_now())?; // WHAT: the proof, as for any request. WHY: a join can't let in a key nobody holds
     let id = wire::device_id(&key); // WHAT: its id. WHY: worked out here
     let outcome = server
         .store
-        .with(|db| Ok(keep(db, ask, &id, from, None, Some(by), None)?))
+        .with(|db| Ok(keep(db, ask, &id, from, None, Some((by, admin)), None)?))
         .map_err(|e| Denied::broke("keep that computer", e))??; // WHAT: kept approved. WHY: the join admitted it
     write_down(server, ask, &id, from, &outcome); // WHAT: the audit line. WHY: every call is written
     Ok(())

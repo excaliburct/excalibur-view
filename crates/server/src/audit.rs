@@ -82,6 +82,10 @@ pub mod action {
     pub const SIGNED_OFF: &str = "signed a sign-off"; // WHAT: a person signed a line. WHY: every signature can be found later.
     pub const WITHDREW_SIGNOFF: &str = "withdrew a sign-off"; // WHAT: a line taken back unsigned. WHY: who took it back can be found later.
     pub const TABLET_MANIFEST: &str = "changed what a job's tablets show"; // WHAT: a job's tablet manifest set by its program. WHY: somebody will ask when a sheet reached the field's tablets.
+    pub const CHANGED_JOINING: &str = "changed how people join"; // WHAT: joining opened, closed, a new code made or its life changed. WHY: every change to how strangers get in is worth a line someone can find
+    pub const MADE_INVITATION: &str = "invitation_made"; // WHAT: one invitation made. WHY: who invited whom, as what; the word the log has always used
+    pub const DROPPED_INVITATION: &str = "invitation_dropped"; // WHAT: one invitation taken back. WHY: likewise
+    pub const USED_INVITATION: &str = "invitation_used"; // WHAT: one invitation used. WHY: likewise
     pub const MOVED: &str = "moved to another folder"; // WHAT: a set or a file moved. WHY: moving one can change who sees it.
 }
 

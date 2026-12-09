@@ -1,0 +1,19 @@
+# WHAT: one run of root's install script (/usr/local/sbin/excalibur-view-apply-update, from deploy/cloud/apply-update.sh): checks the
+#       staged update's signature again, installs it as a new release, switches, restarts and checks, and goes back if it doesn't
+#       answer. Started by excalibur-view-apply.path, never on a timer.
+# WHY: docs/CLOUD-HOSTING.md, "Updates"
+[Unit]
+Description=Install a signed Excalibur View server update
+After=network-online.target
+# WHAT: no start limit. WHY: a limit hit would also stop the path unit; the script itself waits 30 s when a request can't be removed
+StartLimitIntervalSec=0
+
+[Service]
+# WHAT: one run, then done. WHY: started per request
+Type=oneshot
+ExecStart=/usr/local/sbin/excalibur-view-apply-update
+# WHAT: 15 minutes, longer than the script's own 10-minute wait for the lock. WHY: review L1: systemd never kills a run that is still waiting its turn
+TimeoutStartSec=900
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

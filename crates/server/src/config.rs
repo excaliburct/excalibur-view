@@ -9,6 +9,8 @@ use std::path::PathBuf;
 /// other.
 pub const DEFAULT_PORT: u16 = 8714;
 
+/// Where root's update script writes what it did, on a server in Excalibur's cloud (deploy/cloud/apply-update.sh).
+pub const CLOUD_UPDATE_STATE: &str = "/var/lib/excalibur-view-update"; // WHAT: root's folder, readable by all. WHY: the server shows Fleet the outcome of the update it staged
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -42,6 +44,9 @@ pub struct Config {
     /// open. A shop that has not asked to be looked after should not quietly
     /// grow a remote channel into its drawings.
     pub maintenance_key: Option<String>,
+    /// The SHA-256 of that key instead of the key itself (`HYPERVIEW_MAINTENANCE_KEY_SHA256`, 64 hex digits), so
+    /// the machine never holds a key it could hand anybody. A server in Excalibur's cloud is given only this.
+    pub maintenance_key_sha256: Option<String>, // WHAT: the key's fingerprint, when that is what was set. WHY: a stolen settings file then holds no usable key (as Roundtable keeps its own)
     /// Which release channel this installation follows: `stable` or `preview`.
     /// An administrator's choice in the program wins over this.
     pub channel: String,
@@ -78,6 +83,13 @@ pub struct Config {
     /// Where the Office Server's own program folder is, holding
     /// `citadel\Citadel Server.exe` when Citadel ships inside it.
     pub program_folder: Option<PathBuf>, // WHAT: the installed program's folder, when there is one. WHY: the Citadel cell is started from beside it (crate::cell)
+    /// Whether this server runs in Excalibur's cloud (`HYPERVIEW_CLOUD=on`): one company's server on its own machine,
+    /// behind the web front on that machine (Caddy) which ends HTTPS for its own address (docs/CLOUD-HOSTING.md).
+    /// `Err` holds a value that isn't `on` or `off`, so the server refuses to start rather than guess.
+    pub cloud: Result<bool, String>, // WHAT: the cloud switch, or the value that didn't read. WHY: a switch that changes who counts as outside must never be guessed (as `https_only`)
+    /// The folder root's update script writes its outcome to (`last.json`, `watch.json`, `busy`), read for Fleet's
+    /// report. Only a cloud server has one.
+    pub cloud_update_state: PathBuf, // WHAT: /var/lib/excalibur-view-update unless set. WHY: the server reads what root did with the update it asked for, and never writes there
 }
 
 /// Whether View's API needs an approved device as well as a sign-in.
@@ -103,6 +115,7 @@ impl Default for Config {
             release_token: None,
             allow_origins: Vec::new(),
             maintenance_key: None,
+            maintenance_key_sha256: None, // WHAT: none. WHY: no maintenance channel until somebody sets one
             channel: "stable".into(),
             check_for_updates: false,
             replace_self: false,
@@ -113,6 +126,8 @@ impl Default for Config {
             offsite_at: "01:30".into(), // WHAT: half past one at night. WHY: the office is shut and the night's sync is done.
             devices: Devices::NotRequired, // WHAT: off. WHY: only a server started for real requires devices
             program_folder: None, // WHAT: none. WHY: only the installed service has one
+            cloud: Ok(false), // WHAT: not in the cloud. WHY: an office's own server, as every server before 0.8.4
+            cloud_update_state: PathBuf::from(CLOUD_UPDATE_STATE), // WHAT: root's folder for the update's outcome. WHY: read only, and only in the cloud
         }
     }
 }
@@ -172,6 +187,7 @@ impl Config {
             }
         }
         config.maintenance_key = non_empty("HYPERVIEW_MAINTENANCE_KEY");
+        config.maintenance_key_sha256 = non_empty("HYPERVIEW_MAINTENANCE_KEY_SHA256").map(|d| d.trim().to_string()); // WHAT: the key's fingerprint, when that is what was set. WHY: checked as the server starts (run::serve)
         if let Some(channel) = non_empty("HYPERVIEW_CHANNEL") {
             config.channel = channel;
         }
@@ -191,7 +207,21 @@ impl Config {
         if let Some(at) = non_empty("HYPERVIEW_OFFSITE_AT") {
             config.offsite_at = at; // WHAT: the time of night. WHY: checked as the server starts, so a typo is found then.
         }
+        config.cloud = switch_from(non_empty("HYPERVIEW_CLOUD").as_deref()); // WHAT: the cloud switch. WHY: read here, refused at start if it doesn't read
+        if config.in_the_cloud() {
+            config.tls = false; // WHAT: no certificate of its own. WHY: the web front on this machine ends HTTPS for the company's address; the server answers it alone, on this machine (crate::cloud)
+        }
+        if let Some(state) = non_empty("HYPERVIEW_CLOUD_UPDATE_STATE") {
+            config.cloud_update_state = PathBuf::from(state); // WHAT: another folder for root's outcome. WHY: a rehearsal machine laid out differently
+        }
         config
+    }
+
+    /// Whether this server runs in Excalibur's cloud. A value that didn't read counts as no here; the server refuses
+    /// to start on it before anything asks (`run::serve`).
+    #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
+    pub fn in_the_cloud(&self) -> bool {
+        matches!(self.cloud, Ok(true)) // WHAT: on, and only on. WHY: the start refuses anything else before a request is served
     }
 
     #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
@@ -218,6 +248,15 @@ impl Config {
 ///
 /// The value itself, when it is neither `on` nor `off`.
 pub fn https_only_from(value: Option<&str>) -> Result<bool, String> {
+    switch_from(value) // WHAT: the one reading of an on/off switch. WHY: every security switch reads the same way
+}
+
+/// An on/off switch read: `on` or `off` in any case, unset meaning off; anything else is `Err` with the value.
+///
+/// # Errors
+///
+/// The value itself, when it is neither `on` nor `off`.
+pub fn switch_from(value: Option<&str>) -> Result<bool, String> {
     match value.map(|v| v.trim().to_ascii_lowercase()) {
         None => Ok(false), // WHAT: not set. WHY: off, as every server before 0.7.0
         Some(v) if v == "on" => Ok(true),

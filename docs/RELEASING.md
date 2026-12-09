@@ -81,7 +81,7 @@ Windows but not yet run there. On a Windows server, before the release:
 |---|---|---|---|
 | Windows build | `windows-latest` | `windows-<version>` | `ExcaliburView.exe`, `ExcaliburView-Server.exe` |
 | Mac build | `macos-15` | `mac-<version>` | `ExcaliburView-<version>.dmg`, `ExcaliburView-mac.zip` |
-| Linux build | `ubuntu-22.04` | `linux-<version>` | `ExcaliburView-linux` |
+| Linux build | `ubuntu-22.04` | `linux-<version>` | `ExcaliburView-linux`, and `ExcaliburView-Server-linux` (the Office Server for Excalibur's cloud, signed as `linux-x64-server`; docs/CLOUD-HOSTING.md) |
 
 Both run the whole test suite first. A release that does not pass its own
 tests is not a release, and the build somebody is about to sign and hand to

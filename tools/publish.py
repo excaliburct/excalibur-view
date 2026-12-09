@@ -90,6 +90,7 @@ APP_PLATFORM = "windows-x64"
 SERVER_PLATFORM = "windows-x64-server"
 MAC_PLATFORM = "macos-universal"
 LINUX_PLATFORM = "linux-x64"
+LINUX_SERVER_PLATFORM = "linux-x64-server"  # WHAT: the Office Server for Linux. WHY: hub::feed::SERVER_PLATFORM on Linux; what a cloud server runs (docs/CLOUD-HOSTING.md)
 # What each program is called on the release. Every installed copy finds its
 # update by the name in release.json, not by a name of its own, so these are
 # also the names the website's download buttons look for. (Up to 0.6.1 they
@@ -113,6 +114,9 @@ MAC_DISK_IMAGE = "ExcaliburView-mac.dmg"
 # Linux gets the program itself, as Windows does: run once, it installs itself
 # for that person, and an update replaces that one file.
 LINUX_FILE = "ExcaliburView-linux"
+# The Office Server for Linux: the program itself, as the Windows server is. A
+# cloud server's root checks its signature and puts it in (deploy/cloud).
+LINUX_SERVER_FILE = "ExcaliburView-Server-linux"  # WHAT: its name on the release. WHY: a cloud server is sent it by this name
 # The Office Server's Citadel cell, made by tools/citadel_cell.py from the
 # LatCon release pinned in packaging/citadel-cell.json. It is NEVER part of a
 # release made here: View's releases are public, and the cell is only for
@@ -123,7 +127,7 @@ CITADEL_FILE = "ExcaliburOffice-Citadel.tar.gz"  # WHAT: its name on the release
 NOT_PUBLIC = ("The Citadel cell never goes in View's public release: only its pin does (packaging/citadel-cell.json). "
               "Fleet's recipe signs it for licensed offices with: hyperview-release prepare --platform windows-x64-citadel "
               "(docs/OFFICE-ENROLLMENT.md §6c).")  # WHAT: the refusal. WHY: Creede, 2026-11-13: offices without citadel never download it
-FILES = {APP_PLATFORM: APP_FILE, SERVER_PLATFORM: SERVER_FILE, MAC_PLATFORM: MAC_FILE, LINUX_PLATFORM: LINUX_FILE, CITADEL_PLATFORM: CITADEL_FILE}
+FILES = {APP_PLATFORM: APP_FILE, SERVER_PLATFORM: SERVER_FILE, MAC_PLATFORM: MAC_FILE, LINUX_PLATFORM: LINUX_FILE, LINUX_SERVER_PLATFORM: LINUX_SERVER_FILE, CITADEL_PLATFORM: CITADEL_FILE}
 MANIFEST = "release.json"
 
 # Under every release on the page, for whoever downloads from it.
@@ -255,6 +259,10 @@ def unsigned_manifest(version, channel, notes, published, min_api, programs):
     manifest = {"app": apps[0]}
     if programs.get(SERVER_PLATFORM):
         manifest["server"] = described(SERVER_PLATFORM)
+    if programs.get(LINUX_SERVER_PLATFORM):
+        # WHAT: every server in `servers`, the Windows one first; `server` stays the Windows one. WHY: an office server that reads
+        # only `server` keeps finding its own, and a cloud server finds the Linux one in the list (hub::feed::Published::services)
+        manifest["servers"] = ([manifest["server"]] if "server" in manifest else []) + [described(LINUX_SERVER_PLATFORM)]
     if programs.get(CITADEL_PLATFORM):
         raise SystemExit(NOT_PUBLIC)  # WHAT: refused. WHY: the public release never carries the cell
     if len(apps) > 1:
@@ -292,6 +300,7 @@ def programs_given(a):
     """{platform: file} for each program handed to `sign`."""
     given = {APP_PLATFORM: a.app, SERVER_PLATFORM: a.server, MAC_PLATFORM: a.mac,
              LINUX_PLATFORM: getattr(a, "linux", None),
+             LINUX_SERVER_PLATFORM: getattr(a, "linux_server", None),  # WHAT: the Linux server, when given. WHY: signed with the rest
              CITADEL_PLATFORM: getattr(a, "citadel", None)}  # WHAT: the cell part too, when given. WHY: signed with the server
     return {platform: path for platform, path in given.items() if path}
 
@@ -376,6 +385,7 @@ PLAIN_NAMES = {
     SERVER_PLATFORM: "the office server for Windows",
     MAC_PLATFORM: "the Mac app",
     LINUX_PLATFORM: "the desktop app for Linux",
+    LINUX_SERVER_PLATFORM: "the office server for Linux (Excalibur's cloud)",  # WHAT: what it is, in words. WHY: shown on the signing request
 }
 
 
@@ -1259,7 +1269,7 @@ def cmd_release(a):
             "One of them is wrong, and a release whose program reports a different "
             "version from its manifest is one nobody can diagnose later.")
 
-    for name, path in (("--mac-zip", a.mac_zip), ("--mac-dmg", a.mac_dmg), ("--linux", a.linux)):
+    for name, path in (("--mac-zip", a.mac_zip), ("--mac-dmg", a.mac_dmg), ("--linux", a.linux), ("--linux-server", getattr(a, "linux_server", None))):
         if path and not os.path.exists(path):
             raise SystemExit(f"{name} {path} is not there.")
     if bool(a.mac_zip) != bool(a.mac_dmg):
@@ -1314,7 +1324,7 @@ def cmd_release(a):
         print("\n== preparing to sign ==")
         folder, request, prepared = prepare_release(argparse.Namespace(
             version=version, channel=a.channel, notes_file=a.notes_file,
-            app=app, mac=a.mac_zip, linux=a.linux, server=server, citadel=getattr(a, "citadel", None),
+            app=app, mac=a.mac_zip, linux=a.linux, linux_server=getattr(a, "linux_server", None), server=server, citadel=getattr(a, "citadel", None),
             published=None, min_api=a.min_api, slot=a.slot, key_name=a.key_name,
             out_dir=a.out_dir), dmg=a.mac_dmg)
         built = ", ".join(part["platform"] for part in parts(prepared))
@@ -1332,7 +1342,7 @@ def cmd_release(a):
     manifest = os.path.join(root, MANIFEST)
     cmd_sign(argparse.Namespace(
         key=a.key, version=version, channel=a.channel, notes_file=a.notes_file,
-        app=app, mac=a.mac_zip, linux=a.linux, server=server, citadel=getattr(a, "citadel", None), out=manifest,
+        app=app, mac=a.mac_zip, linux=a.linux, linux_server=getattr(a, "linux_server", None), server=server, citadel=getattr(a, "citadel", None), out=manifest,
         published=None, min_api=a.min_api))
 
     if a.sign_only:
@@ -1341,7 +1351,7 @@ def cmd_release(a):
 
     # 4. Up it goes, as a draft until every file is there whole.
     print("\n== uploading ==")
-    files = [manifest, app, server] + ([a.mac_zip] if a.mac_zip else []) + ([a.linux] if a.linux else []) + ([a.citadel] if getattr(a, "citadel", None) else [])  # WHAT: the cell part uploaded with the rest. WHY: the server downloads it by its name
+    files = [manifest, app, server] + ([a.mac_zip] if a.mac_zip else []) + ([a.linux] if a.linux else []) + ([a.linux_server] if getattr(a, "linux_server", None) else []) + ([a.citadel] if getattr(a, "citadel", None) else [])  # WHAT: the cell part uploaded with the rest. WHY: the server downloads it by its name
     cmd_upload(argparse.Namespace(
         token_file=a.token_file, repo=a.repo, version=version,
         notes_file=a.notes_file, files=files,
@@ -1480,6 +1490,7 @@ def parser():
     s.add_argument("--app", help="the Windows program; needed with --key and --prepare")
     s.add_argument("--mac", help="the Mac program, zipped by deploy/macos/build.sh")
     s.add_argument("--linux", help="the Linux program, built by the Linux build workflow")
+    s.add_argument("--linux-server", help="the Office Server for Linux, built by the Linux build workflow")  # WHAT: the cloud's server program. WHY: signed with the release
     s.add_argument("--server")
     s.add_argument("--citadel", help="refused: the Citadel cell is never in View's public release (Fleet delivers it)")
     s.add_argument("--out", help=f"default {MANIFEST}, or with --finish, {MANIFEST} in the kept folder")
@@ -1512,6 +1523,7 @@ def parser():
     rel.add_argument("--mac-zip", help="ExcaliburView-mac.zip from deploy/macos/build.sh")
     rel.add_argument("--mac-dmg", help="the .dmg from the same build")
     rel.add_argument("--linux", help="ExcaliburView-linux, built by the Linux build workflow")
+    rel.add_argument("--linux-server", help="ExcaliburView-Server-linux, built by the Linux build workflow")  # WHAT: the cloud's server program. WHY: signed and uploaded with the release
     rel.add_argument("--min-api", type=int, default=1)
     rel.add_argument("--skip-build", action="store_true", help="use what is in target/release already")
     rel.add_argument("--skip-tests", action="store_true")
