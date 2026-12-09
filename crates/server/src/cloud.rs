@@ -155,7 +155,7 @@ pub fn address_of(peer: Option<std::net::SocketAddr>, headers: &HeaderMap) -> St
         let forwarded = headers
             .get_all(FORWARDED_FOR)
             .iter()
-            .last()
+            .next_back()
             .and_then(|v| v.to_str().ok()); // WHAT: the last X-Forwarded-For line, only if it reads as text. WHY: the front adds the caller's address at the end; an earlier line is never used in its place
         if let Some(ip) = forwarded
             .and_then(|v| v.rsplit(',').next())
@@ -211,7 +211,7 @@ fn came_in_encrypted(headers: &HeaderMap) -> bool {
     let proto = headers
         .get_all(FORWARDED_PROTO)
         .iter()
-        .last()
+        .next_back()
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.rsplit(',').next())
         .map(|v| v.trim().to_ascii_lowercase()); // WHAT: the scheme the front last wrote. WHY: the front replaces whatever the caller sent
@@ -239,9 +239,10 @@ pub fn wants(server: &Server, release: &hub::update::Release) -> bool {
 fn above_roots_floor(state: &Path, version: &str) -> bool {
     match std::fs::symlink_metadata(state.join("refused")) {
         Ok(meta) if meta.is_file() && meta.len() <= 64 => {
-            std::fs::read_to_string(state.join("refused"))
-                .map(|floor| floor.trim().is_empty() || hub::update::newer(version, floor.trim()))
-                .unwrap_or(true)
+            match std::fs::read_to_string(state.join("refused")) {
+                Ok(floor) => floor.trim().is_empty() || hub::update::newer(version, floor.trim()), // WHAT: newer than the floor, or no floor written. WHY: below
+                Err(_) => true, // WHAT: a floor that doesn't read. WHY: root checks again anyway
+            }
         } // WHAT: newer than root's floor, or root wrote none that reads. WHY: root checks again anyway; this only saves a pointless download
         _ => true, // WHAT: no floor. WHY: nothing was rolled back
     }
@@ -264,27 +265,27 @@ pub fn stage_for_root(
     program: &[u8],
 ) -> Result<(), String> {
     use base64::Engine as _; // WHAT: base64 for the signature. WHY: root reads it with base64 -d
-    let stage = data.join(STAGE); // WHAT: the staging folder. WHY: the server's own
+    let staging = data.join(STAGE); // WHAT: the staging folder. WHY: the server's own
     if root_is_busy(state, std::time::SystemTime::now()) {
         return Err(
             "root is putting in another update; this one is taken the next time it is offered"
                 .into(),
         ); // WHAT: refused. WHY: one at a time
     }
-    if stage.join("apply.request").exists() {
+    if staging.join("apply.request").exists() {
         return Err("another server update is still waiting for root".into()); // WHAT: refused. WHY: one request waits at a time
     }
     let signature = hub::update::unhex(&release.signature)
         .filter(|s| s.len() == 64)
         .ok_or("the update's signature isn't readable")?; // WHAT: the 64 signature bytes. WHY: Ed25519; anything else is refused here, before root is asked
-    std::fs::create_dir_all(&stage)
-        .map_err(|e| format!("could not make {}: {e}", stage.display()))?; // WHAT: the folder. WHY: made on first use
+    std::fs::create_dir_all(&staging)
+        .map_err(|e| format!("could not make {}: {e}", staging.display()))?; // WHAT: the folder. WHY: made on first use
     let write = |name: &str, bytes: &[u8]| -> Result<(), String> {
-        let part = stage.join(format!("{name}.part")); // WHAT: written aside first. WHY: root never reads a half-written file
+        let part = staging.join(format!("{name}.part")); // WHAT: written aside first. WHY: root never reads a half-written file
         let _ = std::fs::remove_file(&part); // WHAT: a leftover from a killed run. WHY: written fresh
         write_private(&part, bytes)
             .map_err(|e| format!("could not write {}: {e}", part.display()))?; // WHAT: the bytes, the server's account's only. WHY: nobody else on the machine reads or swaps them
-        std::fs::rename(&part, stage.join(name))
+        std::fs::rename(&part, staging.join(name))
             .map_err(|e| format!("could not put {name} in place: {e}")) // WHAT: in place, whole. WHY: never half there
     };
     write("program", program)?; // WHAT: the new server program. WHY: root checks its size and SHA-256 against the signed message
@@ -483,7 +484,7 @@ mod tests {
         let n: u64 = rand::random(); // WHAT: a fresh folder name. WHY: tests run side by side
         let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/test-scratch")
-            .join(format!("hyperview-cloud-stage-{n:016x}")); // WHAT: a scratch folder. WHY: removed below
+            .join(format!("hyperview-cloud-staged-{n:016x}")); // WHAT: a scratch folder. WHY: removed below
         let (data, state) = (base.join("data"), base.join("state")); // WHAT: the data folder and root's. WHY: as on the machine
         std::fs::create_dir_all(&state).unwrap();
         let program = b"the new server".to_vec(); // WHAT: the program's bytes. WHY: staged as they are
@@ -501,27 +502,27 @@ mod tests {
             minimum_api_version: 1,
         }; // WHAT: a release with a well-formed signature. WHY: the caller has checked it; here only its shape matters
         stage_for_root(&data, &state, &release, &program).expect("staged"); // WHAT: staged. WHY: the subject
-        let stage = data.join(STAGE); // WHAT: where it went. WHY: read back
-        assert_eq!(std::fs::read(stage.join("program")).unwrap(), program); // WHAT: the program, whole. WHY: root checks it
+        let staged = data.join(STAGE); // WHAT: where it went. WHY: read back
+        assert_eq!(std::fs::read(staged.join("program")).unwrap(), program); // WHAT: the program, whole. WHY: root checks it
         assert_eq!(
-            std::fs::read(stage.join("release.msg")).unwrap(),
+            std::fs::read(staged.join("release.msg")).unwrap(),
             release.signing_payload()
         ); // WHAT: exactly what was signed. WHY: root verifies over it
         assert_eq!(
-            std::fs::read_to_string(stage.join("release.sig"))
+            std::fs::read_to_string(staged.join("release.sig"))
                 .unwrap()
                 .len(),
             88
         ); // WHAT: 64 bytes, base64. WHY: what openssl checks
         assert_eq!(
-            std::fs::read_to_string(stage.join("apply.request")).unwrap(),
+            std::fs::read_to_string(staged.join("apply.request")).unwrap(),
             "9.9.9"
         ); // WHAT: the request, last. WHY: root starts on it
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _; // WHAT: the mode. WHY: checked below
             assert_eq!(
-                std::fs::metadata(stage.join("program"))
+                std::fs::metadata(staged.join("program"))
                     .unwrap()
                     .permissions()
                     .mode()
@@ -535,7 +536,7 @@ mod tests {
             "a second update never replaces one root hasn't taken"
         );
         assert!(report_from(&data, &state, std::time::SystemTime::now()).waiting); // WHAT: shown as waiting. WHY: Fleet sees it
-        std::fs::remove_file(stage.join("apply.request")).unwrap(); // WHAT: root took it. WHY: the next may be staged
+        std::fs::remove_file(staged.join("apply.request")).unwrap(); // WHAT: root took it. WHY: the next may be staged
         std::fs::write(state.join("busy"), "now").unwrap(); // WHAT: root busy. WHY: below
         assert!(
             stage_for_root(&data, &state, &release, &program).is_err(),

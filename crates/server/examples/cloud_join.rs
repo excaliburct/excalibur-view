@@ -95,7 +95,7 @@ fn main() {
                 "the administrator joins with the invitation made on the server",
                 &e.to_string(),
                 &mut failed,
-            )
+            );
         })
     else {
         std::process::exit(1);

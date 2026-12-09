@@ -509,7 +509,7 @@ fn log_to_file(folder: &std::path::Path) {
     let _ = std::fs::create_dir_all(folder);
     let path = folder.join("hyperview-server.log");
     // Kept short: one previous log, and a fresh one once it passes 10 MB.
-    if std::fs::metadata(&path).map(|m| m.len() > 10 * 1024 * 1024).unwrap_or(false) {
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 10 * 1024 * 1024) { // WHAT: past 10 MB. WHY: clippy map_unwrap_or, now that Linux builds it too
         let _ = std::fs::rename(&path, folder.join("hyperview-server.log.1"));
     }
     let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else {

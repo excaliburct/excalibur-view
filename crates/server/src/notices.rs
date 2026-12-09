@@ -81,8 +81,8 @@ pub fn acceptable_here(url: &str, cloud: bool) -> Result<(), String> {
     hub::web::outbound("Sending change notices", url)
 }
 
-/// This machine (loopback) or a private network: 10/8, 172.16/12,
-/// 192.168/16, 100.64/10 and fc00::/7.
+/// This machine (loopback) or a private network: `10/8`, `172.16/12`,
+/// `192.168/16`, `100.64/10` and `fc00::/7`.
 fn this_machine_or_private(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64), // WHAT: loopback, the private ranges and the carrier's shared range. WHY: none is a company's program reachable from a cloud server
@@ -100,7 +100,7 @@ fn this_machine_or_private(ip: std::net::IpAddr) -> bool {
 /// The same, leaving out this machine and private networks too when `cloud`.
 fn only_allowed_here(netloc: &str, cloud: bool) -> std::io::Result<Vec<std::net::SocketAddr>> {
     use std::net::ToSocketAddrs; // WHAT: the system's look-up. WHY: what the connection would use anyway.
-    let found: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.filter(|at| !never_a_notice(at.ip()) && !(cloud && this_machine_or_private(at.ip()))).collect(); // WHAT: every address it looks up to, less the refused ones (in the cloud, this machine and private networks too). WHY: only those are connected to; a name made to look up to 127.0.0.1 is refused at the connection
+    let found: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.filter(|at| !(never_a_notice(at.ip()) || (cloud && this_machine_or_private(at.ip())))).collect(); // WHAT: every address it looks up to, less the refused ones (in the cloud, this machine and private networks too). WHY: only those are connected to; a name made to look up to 127.0.0.1 is refused at the connection
     if found.is_empty() {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "that address is never another program's (link-local or 'any')")); // WHAT: nothing left. WHY: refused, never sent.
     }

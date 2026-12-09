@@ -301,7 +301,7 @@ fn nobody_claims_a_cloud_server_or_asks_in_without_a_code() {
         claimed.status,
         claimed.body
     );
-    assert_eq!(cloud.store().is_empty().unwrap(), true, "nothing was made");
+    assert!(cloud.store().is_empty().unwrap(), "nothing was made");
 }
 
 #[test]

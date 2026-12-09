@@ -50,6 +50,7 @@ impl Serving {
 /// # Errors
 ///
 /// Fails when the address can't be listened on or serving stops with an error.
+#[allow(clippy::too_many_lines)] // WHAT: the whole server's start in one function. WHY: each step leans on the one before (settings checked, folders, store, listener, certificate, parts, serving); over 100 lines only since the cloud's start checks and its broadcast switch were added (0.8.4)
 pub async fn serve(
     config: Config,
     stop: impl std::future::Future<Output = ()> + Send + 'static,

@@ -588,10 +588,10 @@ const WORDS: &[&str] = &[
 ];
 
 /// A secret in that shape. Five words from 28 and four hex digits is about a
-/// million million guesses (2^40); it is not a password hash's worth of
+/// million million guesses (`2^40`); it is not a password hash's worth of
 /// strength and is not meant to be, because it is the thing that decides who
 /// may *ask* for an account rather than the thing that protects one, and every
-/// guess at it waits (crate::patience). Invitations, which are pasted rather
+/// guess at it waits (`crate::patience`). Invitations, which are pasted rather
 /// than typed, get [`invitation_secret`].
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn readable_secret() -> String {
@@ -605,7 +605,7 @@ pub fn readable_secret() -> String {
 }
 
 /// An invitation's code: a readable secret and eight more hex digits, about
-/// 2^72 guesses. Pasted from a message, never typed, so it can be longer than
+/// `2^72` guesses. Pasted from a message, never typed, so it can be longer than
 /// a join code (security review L4).
 #[must_use] // WHAT: the answer is the point of calling it. WHY: dropping it is always a mistake
 pub fn invitation_secret() -> String {
