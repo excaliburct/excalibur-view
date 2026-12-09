@@ -89,6 +89,7 @@ impl Server {
         };
         crate::license::begin(&server);
         crate::devices::begin(&server); // WHAT: when the device list began and until when it can be claimed, noted once. WHY: guard 2 and guard 8 read them
+        crate::cloud::begin(&server); // WHAT: in the cloud, a join code that never runs out given a week, and open joining closed. WHY: the internet is outside (crate::cloud)
         server
     }
 }
@@ -632,9 +633,10 @@ pub fn router(server: Shared) -> Router {
         // Where an assistant asks about the quantities. Same token as the
         // API, and read-only: see the note at the top of `crate::mcp`.
         .merge(crate::mcp::router(server.clone()).route_layer(axum::middleware::from_fn_with_state(server.clone(), crate::devices::gate))) // WHAT: the assistant's door held by the device gate too. WHY: security review H1: a session from anywhere read the takeoffs here with no device; an assistant's own key still passes, as a key does
-        .layer(axum::middleware::from_fn_with_state(server, origin_checked)) // WHAT: a browser page from anywhere else refused. WHY: DNS rebinding let a web page someone in the office opened claim an unclaimed server or join an open one (audit, 2026-11-11)
+        .layer(axum::middleware::from_fn_with_state(server.clone(), origin_checked)) // WHAT: a browser page from anywhere else refused. WHY: DNS rebinding let a web page someone in the office opened claim an unclaimed server or join an open one (audit, 2026-11-11)
         .layer(axum::middleware::from_fn(marked)) // WHAT: every answer marked not to be kept, sniffed or framed. WHY: the API said none of it, so a proxy or a browser was left to guess.
-        .layer(axum::middleware::from_fn(small_bodies_read_first)) // WHAT: a small body read whole before any door looks at it, outermost. WHY: a refusal sent with the body unread is lost to a reset on a Mac
+        .layer(axum::middleware::from_fn(small_bodies_read_first)) // WHAT: a small body read whole before any door looks at it. WHY: a refusal sent with the body unread is lost to a reset on a Mac
+        .layer(axum::middleware::from_fn_with_state(server, crate::cloud::https_only)) // WHAT: in the cloud, only a request the web front passed on over HTTPS, outermost. WHY: nothing that skipped HTTPS is read at all (crate::cloud); elsewhere it passes everything on
 }
 
 /// Refuses a request a web browser sent from a page that isn't on the
@@ -811,7 +813,7 @@ async fn health(State(server): State<Shared>, headers: HeaderMap) -> Json<Health
     // Claimed unless the server can prove otherwise. If the database cannot be
     // read, the honest answer is not "help yourself" — a client that is told a
     // server is unclaimed offers to take it over.
-    let claimed = !server.store.is_empty().unwrap_or(false);
+    let claimed = server.config.in_the_cloud() || !server.store.is_empty().unwrap_or(false); // WHAT: always claimed in the cloud. WHY: a cloud server is set up by Excalibur with an administrator's invitation, never claimed over the internet
     Json(Health {
         ok: true,
         api_version: API_VERSION,
@@ -884,7 +886,7 @@ fn days_of(body: &ChangeJoining) -> Option<u32> {
 }
 
 /// A date that many days from now, as the settings store it.
-fn in_days(days: u32) -> String {
+pub(crate) fn in_days(days: u32) -> String {
     let days = days.min(auth::LONGEST_KEY_DAYS); // WHAT: at most ten years. WHY: a huge number overflowed the date and ended the request (audit, 2026-11-11)
     let when = time::OffsetDateTime::now_utc() + time::Duration::days(i64::from(days));
     when.format(&time::format_description::well_known::Rfc3339)
@@ -1310,6 +1312,9 @@ async fn change_remote(
     Json(body): Json<ChangeRemote>,
 ) -> Answer<Json<hub::Remote>> {
     let who = administrator(&server, &headers)?;
+    if server.config.in_the_cloud() {
+        return Err(Denied::wrong("This server is in Excalibur's cloud and already has its own web address, so it needs no tunnel.")); // WHAT: refused before anything is kept. WHY: a cloud server is reached at its own address; a tunnel would be a second door nobody watches
+    }
     // A sealed server refuses before anything is stored, so a token never
     // even lands on disk somewhere it could not be used.
     if hub::sealed::is_sealed() {
@@ -3705,13 +3710,15 @@ pub(crate) async fn where_from(
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    let proxied = behind_proxy() || !matches!(server.tunnel.state_now(), crate::tunnel::State::Off | crate::tunnel::State::Sealed); // WHAT: whether a proxy on this machine is expected. WHY: only then is a forwarded header anybody's but the caller's own.
+    let cloud = server.config.in_the_cloud(); // WHAT: whether this server is in Excalibur's cloud. WHY: there the web front on this machine passes every request on, and everybody is outside (crate::cloud)
+    let proxied = cloud || behind_proxy() || !matches!(server.tunnel.state_now(), crate::tunnel::State::Off | crate::tunnel::State::Sealed); // WHAT: whether a proxy on this machine is expected. WHY: only then is a forwarded header anybody's but the caller's own.
     let peer = connected.map(|axum::extract::ConnectInfo(at)| at); // WHAT: the socket's other end, when the server knows it. WHY: what actually connected.
-    let address = address_of(peer, request.headers(), proxied); // WHAT: the caller's address. WHY: counted and written in the log.
+    let address = if cloud { crate::cloud::address_of(peer, request.headers()) } else { address_of(peer, request.headers(), proxied) }; // WHAT: the caller's address; in the cloud only the front's own entry. WHY: counted and written in the log; Caddy passes CF-Connecting-IP through as the caller wrote it, so believing it there let a guesser be somebody new each time
     request.headers_mut().remove(PEER); // WHAT: anything the caller sent under that name, gone. WHY: it is this server's to write.
     request.headers_mut().remove(OUTSIDE); // WHAT: the same for the outside mark. WHY: as above
-    let outside = request.headers().contains_key("cf-connecting-ip")
-        || (proxied && peer.is_some_and(|p| p.ip().to_canonical().is_loopback()) && request.headers().contains_key("x-forwarded-for")); // WHAT: Cloudflare's header on any request, or a proxy's on this machine. WHY: the marker was missed when an office ran its own connector or pointed the tunnel at the LAN address (audit re-check); a caller who adds the header only makes the server stricter with themselves
+    let outside = cloud
+        || request.headers().contains_key("cf-connecting-ip")
+        || (proxied && peer.is_some_and(|p| p.ip().to_canonical().is_loopback()) && request.headers().contains_key("x-forwarded-for")); // WHAT: every request in the cloud; elsewhere Cloudflare's header on any request, or a proxy's on this machine. WHY: the cloud has no office network; the marker was missed when an office ran its own connector or pointed the tunnel at the LAN address (audit re-check); a caller who adds the header only makes the server stricter with themselves
     if outside {
         request.headers_mut().insert(OUTSIDE, header::HeaderValue::from_static("1")); // WHAT: marked. WHY: read by `from_outside`
     }
@@ -3830,6 +3837,12 @@ async fn audit_csv(
 // up, and claimed for the rest of its life.
 
 async fn claim(State(server): State<Shared>, Json(body): Json<Setup>) -> Answer<Json<Claimed>> {
+    if server.config.in_the_cloud() {
+        return Err(Denied(
+            StatusCode::FORBIDDEN,
+            Problem::new("set_up_by_excalibur", "This server was set up by Excalibur. Ask your office's administrator for an invitation."),
+        )); // WHAT: refused, whatever the server holds. WHY: in the cloud nobody claims a server over the internet; its first administrator comes in by an invitation made on the server itself
+    }
     let company = body.company.trim().to_string();
     let name = body.name.trim().to_string();
     let email = body.email.trim().to_lowercase();
@@ -3894,6 +3907,7 @@ async fn claim(State(server): State<Shared>, Json(body): Json<Setup>) -> Answer<
     keep(settings::JOINING, "code")?;
     keep(settings::JOIN_CODE, &code)?;
     keep(settings::JOIN_ROLE, "estimator")?;
+    keep(settings::JOIN_UNTIL, &in_days(crate::cloud::CODE_DAYS))?; // WHAT: the first code runs out in a week. WHY: a code that never runs out has to be asked for on purpose (Office panel, Forever)
 
     tracing::info!("{company} set up by {email}");
     let session = issue_session(&server, &id, &name, &email, Role::Admin)?;
@@ -4037,24 +4051,13 @@ async fn join(
         }
     }
 
-    crate::license::room_for_another(&server).map_err(Denied::license_users)?;
     let device = device.filter(|_| from_outside(&headers)); // WHAT: a computer's request, only from outside. WHY: in the office a computer asks and an admin approves; the gate already let this one through
     if let Some(ask) = device.as_ref() {
         crate::devices::proven_for_join(&server, ask)?; // WHAT: its proof checked before any account is made. WHY: a join never admits a key nobody holds
     }
     let name = body.name.trim().to_string();
     let email = body.email.trim().to_lowercase();
-    if name.is_empty() {
-        return Err(Denied::wrong(
-            "Put your own name in. It goes on every markup you make.",
-        ));
-    }
-    check_email(&email)?;
-    check_name(&name)?; // WHAT: one line of ordinary text. WHY: as at setup.
-    check_password(&body.password)?;
-
-    let hashed =
-        auth::hash_password_in_turn(&body.password).await.map_err(|e| Denied::broke("set that password", e))?;
+    check_email(&email)?; // WHAT: the address, first. WHY: an invitation and an account are both found by it
     // An invitation made out to one address is for that address. Otherwise
     // one forwarded email is a spare account for whoever got it.
     if let Some(invite) = invited.as_ref() {
@@ -4064,7 +4067,21 @@ async fn join(
                 invite.email
             )));
         }
+        if let Some(account) = account_by_email(&server, &email)? {
+            return new_computer(&server, &headers, invite, account, &body.password, device.as_ref(), &from).await; // WHAT: somebody with an account here, on a computer the office doesn't know. WHY: in the cloud a computer can't ask from the office network, so an invitation and the person's own password let it in
+        }
     }
+    crate::license::room_for_another(&server).map_err(Denied::license_users)?; // WHAT: a seat for one more person. WHY: only a new account takes one
+    if name.is_empty() {
+        return Err(Denied::wrong(
+            "Put your own name in. It goes on every markup you make.",
+        ));
+    }
+    check_name(&name)?; // WHAT: one line of ordinary text. WHY: as at setup.
+    check_password(&body.password)?;
+
+    let hashed =
+        auth::hash_password_in_turn(&body.password).await.map_err(|e| Denied::broke("set that password", e))?;
     let role = auth::role_from(&role);
     let id = fresh_id("usr");
     let created = now();
@@ -4113,9 +4130,10 @@ async fn join(
         }
         record(
             &server,
-            &crate::audit::Entry::new("invitation_used", &email) // WHAT: the audit line, lent to the log. WHY: written there, not kept
+            &crate::audit::Entry::new(crate::audit::action::USED_INVITATION, &email) // WHAT: the audit line, lent to the log. WHY: written there, not kept
                 .by(&id)
-                .saying(format!("invited as {}", auth::role_name(role))),
+                .saying(format!("invited as {}", auth::role_name(role)))
+                .from(from.clone()),
         );
     }
 
@@ -4125,9 +4143,82 @@ async fn join(
             Some(invite) => format!("an invitation for {}", invite.email), // WHAT: the invitation. WHY: who let it in
             None => "the join code".to_string(), // WHAT: the code. WHY: likewise
         };
-        crate::devices::joined(&server, ask, &from, &by)?; // WHAT: the computer let in, approved. WHY: §5: the join code and invitations stay a way in from outside
+        let admin = invited.is_some() && role == Role::Admin; // WHAT: an administrator's invitation, made on the server itself. WHY: its computer is the office's admin computer, as the first computer to claim an office's own server is
+        crate::devices::joined(&server, ask, &from, &by, admin)?; // WHAT: the computer let in, approved. WHY: §5: the join code and invitations stay a way in from outside
     }
     Ok(Json(issue_session(&server, &id, &name, &email, role)?))
+}
+
+/// An account by its email address: (id, name, password hash, role), or none.
+fn account_by_email(server: &Server, email: &str) -> Answer<Option<(String, String, String, String)>> {
+    server
+        .store
+        .with(|db| {
+            Ok(db
+                .query_row(
+                    "SELECT id, name, password, role FROM people WHERE lower(email) = ?1",
+                    params![email],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?) // WHAT: the account, if there is one. WHY: an invitation for it lets a new computer in
+        })
+        .map_err(|e| Denied::broke("look you up", e))
+}
+
+/// An invitation used by somebody who already has an account: their own
+/// password, counted as any sign-in is, lets a new computer in for them. The
+/// account keeps its own role whatever the invitation said, and the
+/// invitation is used up. Only an administrator can make one, for that
+/// person's address, so a forwarded invitation is still no way in without the
+/// password.
+#[allow(clippy::too_many_lines)] // WHAT: one sign-in by invitation, checked in order. WHY: as sign_in; split, the order a reviewer must check would be scattered
+async fn new_computer(
+    server: &Server,
+    headers: &HeaderMap,
+    invite: &crate::store::Invite,
+    account: (String, String, String, String),
+    password: &str,
+    device: Option<&hub::device::Ask>,
+    from: &str,
+) -> Answer<Json<Session>> {
+    let (id, name, stored, role) = account; // WHAT: the account. WHY: below
+    let email = invite.email.trim().to_lowercase(); // WHAT: its address, as invited. WHY: the same the caller typed (checked by the caller)
+    let counted = crate::patience::counted_as(from); // WHAT: the caller's address as counted. WHY: as sign_in
+    let account_key = if from_outside(headers) { format!("{email}\u{1}outside") } else { email.clone() }; // WHAT: the account counted apart from outside. WHY: as sign_in, so a stranger can't make the office wait
+    if let Err(owed) = server.patience.begin_keeping(crate::patience::SIGNING_IN, &[account_key.as_str(), counted.as_str()], &[account_key.as_str()]) {
+        return Err(Denied(StatusCode::TOO_MANY_REQUESTS, Problem::new("too_many", crate::patience::refusal(owed)))); // WHAT: refused, saying how long to wait. WHY: a password guessed through an invitation is held to the sign-in limit
+    }
+    if !auth::password_matches_in_turn(password, &stored).await {
+        record(
+            server,
+            &crate::audit::Entry::new(crate::audit::action::SIGN_IN_REFUSED, &email)
+                .by(&id)
+                .saying("an invitation for a new computer, with a password that did not match")
+                .from(from.to_string()),
+        ); // WHAT: written. WHY: somebody trying a person's invitation without their password is worth a line
+        return Err(Denied(StatusCode::UNAUTHORIZED, Problem::new("unauthorised", "That email address and password do not match."))); // WHAT: refused, the invitation kept. WHY: the person can try again with their own password
+    }
+    server.patience.right(&account_key); // WHAT: the account's count cleared. WHY: the right password
+    server.patience.right(&counted); // WHAT: the address's. WHY: likewise
+    match server.store.use_invite(&invite.code, &id) {
+        Ok(true) => {} // WHAT: used, by this request. WHY: single use
+        Ok(false) => {
+            return Err(Denied(StatusCode::FORBIDDEN, Problem::new("wrong_code", "That code is not right. Ask whoever set the server up for another one."))); // WHAT: somebody used it first. WHY: an invitation lets one computer in, once
+        }
+        Err(e) => return Err(Denied::broke("use that invitation", e)),
+    }
+    record(
+        server,
+        &crate::audit::Entry::new(crate::audit::action::USED_INVITATION, &email)
+            .by(&id)
+            .saying("a new computer for an account the office already had")
+            .from(from.to_string()),
+    ); // WHAT: written. WHY: every invitation used is in the audit log
+    if let Some(ask) = device {
+        crate::devices::joined(server, ask, from, &format!("an invitation for {email}"), false)?; // WHAT: the computer let in, as an ordinary one. WHY: an administrator's new computer is made an admin computer by another admin, or at the server (`--make-admin`), never by an invitation
+    }
+    let role = auth::role_from(&role); // WHAT: the account's own role. WHY: never the invitation's
+    Ok(Json(issue_session(server, &id, &name, &email, role)?))
 }
 
 // ---- inviting one person --------------------------------------------------
@@ -4142,7 +4233,7 @@ pub struct NewInvite {
     /// What they will be: `viewer`, `estimator` or `admin`.
     #[serde(default)]
     pub role: String,
-    /// How many days it lasts. Thirty when not said.
+    /// How many days it lasts: seven when not said, thirty at most.
     #[serde(default)]
     pub days: Option<u32>,
 }
@@ -4167,8 +4258,29 @@ async fn make_invite(
             "Invite them as an ordinary seat and promote them afterwards. An invitation              that makes an administrator is one forwarded email away from making somebody              else one.",
         ));
     }
+    check_name(body.name.trim())?; // WHAT: one line of ordinary text. WHY: it is shown in the list and written in the log
+    let days = body.days.filter(|d| *d > 0).unwrap_or(crate::cloud::INVITE_DAYS); // WHAT: a week unless said. WHY: an invitation is sent to be used now
+    if days > crate::cloud::LONGEST_INVITE_DAYS {
+        return Err(Denied::wrong(format!(
+            "An invitation lasts {} days at most. Send a new one if it runs out.",
+            crate::cloud::LONGEST_INVITE_DAYS
+        ))); // WHAT: refused. WHY: a forwarded invitation should die soon
+    }
+    let now = crate::audit::now(); // WHAT: now. WHY: which waiting invitations are still live
+    let waiting = server
+        .store
+        .invites_outstanding()
+        .map_err(|e| Denied::broke("count the invitations", e))?
+        .iter()
+        .filter(|i| !ran_out(&i.expires, &now))
+        .count(); // WHAT: invitations not used and not run out. WHY: the list is bounded
+    if waiting >= crate::cloud::MOST_INVITES_WAITING {
+        return Err(Denied(
+            StatusCode::CONFLICT,
+            Problem::new("too_many_invitations", format!("{waiting} invitations are already waiting. Throw away the ones nobody will use first.")),
+        )); // WHAT: refused. WHY: nobody can grow the table without end
+    }
     let code = auth::readable_secret();
-    let days = body.days.filter(|d| *d > 0).unwrap_or(30);
     let expires = in_days(days);
     server
         .store
@@ -4183,10 +4295,11 @@ async fn make_invite(
         .map_err(|e| Denied::broke("write that invitation down", e))?;
     record(
         &server,
-        &crate::audit::Entry::new("invitation_made", &who.email) // WHAT: the audit line, lent to the log. WHY: written there, not kept
+        &crate::audit::Entry::new(crate::audit::action::MADE_INVITATION, &who.email) // WHAT: the audit line, lent to the log. WHY: written there, not kept
             .by(&who.id)
             .about(email.clone())
-            .saying(format!("as {}", auth::role_name(asked))),
+            .saying(format!("as {}, runs out {expires}", auth::role_name(asked)))
+            .from(seen_from(&headers)),
     );
     Ok(Json(hub::Invitation {
         code,
@@ -4195,7 +4308,39 @@ async fn make_invite(
         role: auth::role_name(asked).to_string(),
         expires,
         used: false,
+        run_out: false, // WHAT: new. WHY: it has a week or more to go
     }))
+}
+
+/// An administrator's invitation, made on the server itself (`hyperview-server
+/// --invite-admin <email> [days]`): the code, and when it runs out. The one way
+/// an administrator's invitation is ever made: the API refuses one, so only
+/// somebody who can already run programs on the server (Excalibur, setting a
+/// cloud server up) can make one. Used from outside, it makes that person's
+/// account an administrator's and their computer the admin computer.
+///
+/// # Errors
+///
+/// When the address or the days don't read, or the database can't be written.
+pub fn invite_admin_here(store: &Store, email: &str, days: Option<u32>) -> anyhow::Result<(String, String)> {
+    let email = email.trim().to_lowercase(); // WHAT: the address, as kept. WHY: compared with what the person types
+    if check_email(&email).is_err() {
+        anyhow::bail!("{email:?} doesn't look like an email address"); // WHAT: refused. WHY: an invitation is for one address
+    }
+    let days = days.filter(|d| *d > 0).unwrap_or(crate::cloud::INVITE_DAYS); // WHAT: a week unless said. WHY: as any invitation
+    if days > crate::cloud::LONGEST_INVITE_DAYS {
+        anyhow::bail!("an invitation lasts {} days at most", crate::cloud::LONGEST_INVITE_DAYS); // WHAT: refused. WHY: as any invitation
+    }
+    crate::devices::note_began(store, time::OffsetDateTime::now_utc()); // WHAT: the device list's beginning written before the first account. WHY: review L2: a fresh server never counts as upgraded
+    let code = auth::readable_secret(); // WHAT: the code. WHY: the whole of what is handed over
+    let expires = in_days(days); // WHAT: when it runs out. WHY: kept with it
+    store.make_invite(&code, &email, "", auth::role_name(Role::Admin), "the server console", &expires)?; // WHAT: kept, as an administrator's. WHY: only this console makes one
+    store.audit(
+        &crate::audit::Entry::new(crate::audit::action::MADE_INVITATION, "the server console")
+            .about(email.clone())
+            .saying(format!("as admin, made on the server itself, runs out {expires}")),
+    )?; // WHAT: written. WHY: every invitation made is in the audit log
+    Ok((code, expires))
 }
 
 /// `GET /admin/invites` — the ones nobody has used yet.
@@ -4215,10 +4360,12 @@ async fn list_invites(
             email: i.email,
             name: i.name,
             role: i.role,
-            // An expired one reads as used rather than being hidden: an
-            // administrator wondering why somebody never joined should be
-            // able to see the thing that ran out.
+            // An expired one is listed, not hidden: an administrator wondering
+            // why somebody never joined should be able to see the thing that
+            // ran out. `used` stays true for it too, as every older program
+            // reads it.
             used: ran_out(&i.expires, &now),
+            run_out: ran_out(&i.expires, &now), // WHAT: ran out, said on its own. WHY: the list says "ran out" rather than "used"
             expires: i.expires,
         })
         .collect();
@@ -4233,14 +4380,21 @@ async fn drop_invite(
     _sent: Unused,
 ) -> Answer<Json<Vec<hub::Invitation>>> {
     let who = administrator(&server, &headers)?;
+    let Some(dropped) = server.store.invite(code.trim()).map_err(|e| Denied::broke("find that invitation", e))? else {
+        return Err(Denied(StatusCode::NOT_FOUND, Problem::new("not_found", "There is no invitation with that code."))); // WHAT: nothing to throw away. WHY: the log never says one went that didn't
+    };
     server
         .store
-        .drop_invite(&code)
+        .drop_invite(&dropped.code)
         .map_err(|e| Denied::broke("throw that invitation away", e))?;
     record(
         &server,
-        &crate::audit::Entry::new("invitation_dropped", &who.email).by(&who.id), // WHAT: the audit line, lent to the log. WHY: written there, not kept
-    );
+        &crate::audit::Entry::new(crate::audit::action::DROPPED_INVITATION, &who.email) // WHAT: the audit line, lent to the log. WHY: written there, not kept
+            .by(&who.id)
+            .about(dropped.email.clone())
+            .saying(if dropped.used.is_some() { "it had been used" } else { "it had not been used" })
+            .from(seen_from(&headers)),
+    ); // WHAT: whose invitation went. WHY: every admin action on invitations is in the audit log
     list_invites(State(server), headers).await
 }
 
@@ -4278,17 +4432,25 @@ pub struct ChangeJoining {
     pub days: Option<u32>,
 }
 
+#[allow(clippy::too_many_lines)] // WHAT: one change to how people join, checked, kept and written in the log in one place. WHY: each rule leans on the one before; split, a reviewer would have to piece the order together
 async fn change_joining(
     State(server): State<Shared>,
     headers: HeaderMap,
     Json(body): Json<ChangeJoining>,
 ) -> Answer<Json<hub::Joining>> {
-    administrator(&server, &headers)?;
-    let (mut how, mut code, mut role) = how_joining(&server);
+    let who = administrator(&server, &headers)?; // WHAT: the administrator asking. WHY: named in the audit line
+    let cloud = server.config.in_the_cloud(); // WHAT: whether this server is in the cloud. WHY: stricter rules there
+    let (was_how, was_code, was_role) = how_joining(&server); // WHAT: how it was. WHY: the audit line says what changed
+    let (mut how, mut code, mut role) = (was_how.clone(), was_code.clone(), was_role.clone()); // WHAT: what it becomes. WHY: changed below
 
     if let Some(asked) = body.how.as_deref() {
         how = match asked.trim() {
             "code" => "code".to_string(),
+            "open" if cloud => {
+                return Err(Denied::wrong(
+                    "This server is in Excalibur's cloud, where anybody on the internet could reach an open door. People join with the code or an invitation.",
+                )) // WHAT: refused. WHY: open joining is for an office network, and the cloud has none
+            }
             "open" => "open".to_string(),
             "closed" => "closed".to_string(),
             other => {
@@ -4309,15 +4471,29 @@ async fn change_joining(
             ));
         }
     }
-    let mut until = join_runs_out(&server).unwrap_or_default();
-    if body.new_code || (how == "code" && code.trim().is_empty()) {
-        code = auth::readable_secret();
-        // A fresh code starts its clock again. Making a new code because
-        // somebody left, and having it inherit a date that has already gone
-        // by, would be a code that never worked.
-        if !until.is_empty() {
-            until = in_days(days_of(&body).unwrap_or(30));
+    if let Some(days) = body.days {
+        if cloud && days == 0 {
+            return Err(Denied::wrong(format!(
+                "A join code on a server in the cloud always runs out. Pick up to {} days; make a new code when people still need one.",
+                crate::cloud::LONGEST_CODE_DAYS
+            ))); // WHAT: refused. WHY: a code that never runs out, on a server anybody on the internet can reach, is the weakness the date fixes
         }
+        if cloud && days > crate::cloud::LONGEST_CODE_DAYS {
+            return Err(Denied::wrong(format!(
+                "A join code on a server in the cloud lasts {} days at most.",
+                crate::cloud::LONGEST_CODE_DAYS
+            ))); // WHAT: refused. WHY: likewise
+        }
+    }
+    let mut until = join_runs_out(&server).unwrap_or_default();
+    let fresh = body.new_code || (how == "code" && code.trim().is_empty()); // WHAT: whether a new code is made. WHY: asked for, or a code is needed and there is none
+    if fresh {
+        code = auth::readable_secret();
+        // A fresh code starts its clock again, a week unless a life was
+        // asked for. Making a new code because somebody left, and having it
+        // inherit a date that has already gone by, would be a code that never
+        // worked; one that never runs out has to be asked for (Forever).
+        until = in_days(days_of(&body).unwrap_or(crate::cloud::CODE_DAYS));
     }
     if let Some(days) = body.days {
         until = if days == 0 { String::new() } else { in_days(days) };
@@ -4333,6 +4509,26 @@ async fn change_joining(
     keep(settings::JOIN_CODE, &code)?;
     keep(settings::JOIN_ROLE, &role)?;
     keep(settings::JOIN_UNTIL, &until)?;
+    let mut changed = Vec::new(); // WHAT: what changed, in words. WHY: the audit line; never the code itself
+    if how != was_how {
+        changed.push(format!("joining {was_how} to {how}"));
+    }
+    if role != was_role {
+        changed.push(format!("new accounts {was_role} to {role}"));
+    }
+    if code != was_code {
+        changed.push("a new join code made; the old one stops working".to_string());
+    }
+    if body.days.is_some() || fresh {
+        changed.push(if until.is_empty() { "the code never runs out".to_string() } else { format!("the code runs out {until}") });
+    }
+    record(
+        &server,
+        &crate::audit::Entry::new(crate::audit::action::CHANGED_JOINING, &who.email)
+            .by(&who.id)
+            .saying(if changed.is_empty() { "nothing changed".to_string() } else { changed.join("; ") })
+            .from(seen_from(&headers)),
+    ); // WHAT: written. WHY: every change to how people get in is in the audit log
     let run_out = !until.is_empty() && ran_out(&until, &crate::audit::now());
     Ok(Json(hub::Joining {
         how,

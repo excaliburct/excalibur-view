@@ -27,6 +27,7 @@ pub mod cellkey; // WHAT: the Citadel cell's TLS key, held by the Office Server 
 pub mod cellrelay; // WHAT: TLS on 47110 ended here and relayed to the Citadel cell over its locked pipe. WHY: Windows' TLS refuses a restricted-token process (§6b)
 pub mod cellmove; // WHAT: Citadel Server 1.0's data moved into the cell once, before its first start. WHY: the restricted cell can't read the old folder itself
 pub mod cell; // WHAT: the Citadel cell, started, watched and answered over its pipe. WHY: Citadel runs inside the Office Server (docs/OFFICE-ENROLLMENT.md §6a)
+pub mod cloud; // WHAT: the Office Server in Excalibur's cloud: behind the web front, everybody outside, updates left for root. WHY: one company's server on its own machine (docs/CLOUD-HOSTING.md)
 pub mod citadel; // WHAT: the Citadel cell's port, looked at by its pin. WHY: the Office Server's citadel part, kept blind; the cell is the only way Citadel runs (crate::cell)
 pub mod config;
 pub mod crew; // WHAT: a job's crew, kept by its program by sign-in. WHY: Fabwire sets who sees each job on the iPads (GET and POST /projects/{id}/crew)

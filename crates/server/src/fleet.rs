@@ -85,6 +85,7 @@ pub fn set_fleet_access(server: &Server, on: bool) -> anyhow::Result<Option<Stri
 
 pub fn fleet_is_on(server: &Server) -> bool {
     server.config.maintenance_key.is_some()
+        || server.config.maintenance_key_sha256.is_some() // WHAT: a key set by its fingerprint. WHY: a cloud server holds only that
         || server
             .store
             .setting(FLEET_KEY)
@@ -136,6 +137,10 @@ struct Ops {
     /// Every Office Server part and how it is (`crate::office`), so Fleet sees
     /// one server whatever parts it runs.
     parts: Vec<crate::office::Part>, // WHAT: each part's standing. WHY: a licensed part that isn't running shows on the board
+    /// In the cloud: whether the server's own update waits for root, root's
+    /// last outcome and whether its watcher runs. Absent anywhere else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<crate::cloud::UpdateReport>, // WHAT: root's side of the update. WHY: as Roundtable's ops answer shows it
 }
 
 #[derive(Serialize, Default)]
@@ -193,6 +198,10 @@ fn maintainer(server: &Server, headers: &HeaderMap) -> Result<(), No> {
     let stored = server.store.setting(FLEET_KEY).ok().flatten();
     let (expected, given) = match (server.config.maintenance_key.as_deref(), stored) {
         (Some(key), _) => (key.to_string(), given.to_string()),
+        (None, _) if server.config.maintenance_key_sha256.is_some() => (
+            server.config.maintenance_key_sha256.clone().unwrap_or_default().to_ascii_lowercase(),
+            key_digest(given),
+        ), // WHAT: the fingerprint the machine was given, compared with the fingerprint of the key sent. WHY: the key itself is never on a cloud server
         (None, Some(digest)) if !digest.is_empty() => (digest, key_digest(given)),
         _ => return Err(No(StatusCode::NOT_FOUND, "no such route")),
     };
@@ -281,6 +290,7 @@ async fn ops(State(server): State<Shared>, headers: HeaderMap) -> Result<Json<Op
             .map_or(0, |m| m.len()), // WHAT: the service log's size, nought when there is none. WHY: shown on the board
         route_failures: Vec::new(),
         parts: crate::office::parts(&server), // WHAT: each part, read now. WHY: the board shows what runs, never what was hoped
+        update: crate::cloud::report(&server), // WHAT: in the cloud, how the server's own update stands with root. WHY: Fleet sees a stuck or refused update
         drawings,
     }))
 }
@@ -420,6 +430,18 @@ async fn update(
 
     if push.release.platform == hub::feed::CITADEL_PLATFORM {
         return Ok(Json(take_cell(&server, &push.release, &installer))); // WHAT: the Citadel cell, kept apart from the seats' releases. WHY: it is never offered to a seat, and only a licensed office takes it
+    }
+    if crate::cloud::wants(&server, &push.release) {
+        let version = push.release.version.clone(); // WHAT: the version. WHY: said back
+        return Ok(Json(match crate::cloud::stage_for_root(&server.config.data, &server.config.cloud_update_state, &push.release, &installer) {
+            Ok(()) => Landed {
+                written: vec![format!("{version} ({})", push.release.platform)],
+                skipped: Vec::new(),
+                restarting: true, // WHAT: root puts it in within seconds and restarts the service. WHY: Fleet waits and reads /api/version back
+                message: format!("Server version {version} is checked and waiting for the machine to put it in. It restarts by itself."),
+            },
+            Err(why) => refused_owned(why),
+        })); // WHAT: this cloud server's own update, left for root, never put in by the server. WHY: the server runs boxed in as its own account; root checks the signature again and installs (deploy/cloud/apply-update.sh)
     }
 
     let digest = push.release.digest.to_lowercase();
@@ -839,6 +861,32 @@ mod tests {
         let mut short = HeaderMap::new();
         short.insert(KEY_HEADER, "brace".parse().unwrap());
         assert!(maintainer(&server, &short).is_err());
+    }
+
+    #[test]
+    fn a_key_set_by_its_fingerprint_opens_the_door_and_nothing_else_does() {
+        let key = "Cloud-maintenance-key-0123456789abcdef"; // WHAT: the key Fleet holds. WHY: only its fingerprint is on the server
+        let config = crate::Config {
+            maintenance_key_sha256: Some(key_digest(key).to_ascii_uppercase()), // WHAT: the fingerprint, typed in capitals. WHY: hex is hex whichever case it was written in
+            ..crate::Config::default()
+        };
+        let store = crate::Store::temporary(std::path::Path::new("/tmp/hyperview-fleet-test-sha"))
+            .expect("a store");
+        let server = Server::new(store, config);
+        assert!(fleet_is_on(&server), "a fingerprint alone turns the channel on"); // WHAT: on. WHY: Fleet's board polls it
+        let mut right = HeaderMap::new();
+        right.insert(KEY_HEADER, key.parse().unwrap());
+        assert!(maintainer(&server, &right).is_ok(), "the key whose fingerprint was set gets in"); // WHAT: in. WHY: the guard's purpose
+        let mut fingerprint = HeaderMap::new();
+        fingerprint.insert(KEY_HEADER, key_digest(key).parse().unwrap());
+        assert_eq!(
+            maintainer(&server, &fingerprint).err().map(|n| n.0),
+            Some(StatusCode::UNAUTHORIZED),
+            "the fingerprint itself is not the key"
+        ); // WHAT: refused. WHY: somebody who read the settings file must not get in with what is written there
+        let mut wrong = HeaderMap::new();
+        wrong.insert(KEY_HEADER, "Cloud-maintenance-key-0123456789abcdeX".parse().unwrap());
+        assert_eq!(maintainer(&server, &wrong).err().map(|n| n.0), Some(StatusCode::UNAUTHORIZED)); // WHAT: refused. WHY: one character out
     }
 
     #[test]

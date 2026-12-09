@@ -505,6 +505,10 @@ pub struct Invitation {
     /// True when it has been used or has run out -- either way it is spent.
     #[serde(default)]
     pub used: bool,
+    /// True when its date has gone by (so `used` is true too), so a list can
+    /// say "ran out" rather than "used". False from a server that doesn't say.
+    #[serde(default)]
+    pub run_out: bool, // WHAT: ran out, said on its own. WHY: an administrator sees why somebody never joined
 }
 
 fn yes() -> bool {

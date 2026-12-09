@@ -129,6 +129,14 @@ pub struct OfficePanel {
     pub notice_note: Option<String>,
     /// A key just made: shown until somebody copies it and closes it.
     pub new_key: Option<hub::ApiKey>,
+    /// The invitations not used yet, as the server last listed them.
+    pub invites: Vec<hub::Invitation>, // WHAT: each one's address, role and date. WHY: Studio, Office, Invitations lists them and throws one away
+    /// An invitation being made: the address, the name and the role as they are typed.
+    pub invite_email: String, // WHAT: who it is for. WHY: the server checks it when the code is used
+    pub invite_name: String, // WHAT: their name, if known. WHY: shown in the list
+    pub invite_viewer: bool, // WHAT: whether they come in as a viewer rather than an estimator. WHY: the two roles an invitation may give
+    /// One just made: its code shown until somebody copies it and closes it.
+    pub new_invite: Option<hub::Invitation>, // WHAT: the code, to hand over. WHY: nothing is emailed; the administrator sends it themselves
     /// The server's address, for whoever is setting another program up.
     pub base: String,
     /// A license being pasted rather than picked off the disk. `None` until
@@ -208,6 +216,10 @@ struct PanelActions {
     new_code: bool,
     /// How many days the join code should last, or 0 for forever.
     code_days: Option<u32>,
+    /// An invitation to make: (email, name, role).
+    make_invite: Option<(String, String, String)>, // WHAT: Invite pressed, with what was typed. WHY: acted on after the panel is drawn
+    /// An invitation to throw away, by its code.
+    drop_invite: Option<String>, // WHAT: Throw away pressed. WHY: likewise
     channel: Option<String>,
     password: Option<(String, String)>,
     watch_fleet: bool,
@@ -560,6 +572,11 @@ impl App {
                     self.office.key_name.clear();
                     self.office.new_key = Some(*key);
                 }
+                Told::InviteMade(made) => {
+                    self.office.invite_email.clear(); // WHAT: the boxes emptied. WHY: the next invitation starts fresh
+                    self.office.invite_name.clear();
+                    self.office.new_invite = Some(*made); // WHAT: its code, shown once. WHY: the administrator copies it and sends it
+                }
                 Told::AssistantConnected(words) => {
                     self.update_note = Some(words);
                 }
@@ -574,6 +591,7 @@ impl App {
                     self.office.fleet = Some(office.fleet);
                     self.office.keys = office.keys;
                     self.office.notices = office.notices;
+                    self.office.invites = office.invites; // WHAT: the invitations not used yet. WHY: listed under the join code
                 }
                 Told::Parts(parts) => self.office.parts = parts, // WHAT: kept. WHY: the Office panel shows them
                 Told::Waiting { device } => {
@@ -1744,6 +1762,13 @@ impl App {
         if actions.new_code {
             self.ask(Ask::NewJoinCode);
         }
+        if let Some((email, name, role)) = actions.make_invite {
+            self.office.new_invite = None; // WHAT: the last one's code put away. WHY: only the newest is shown
+            self.ask(Ask::MakeInvite { email, name, role }); // WHAT: asked of the server. WHY: Invite was pressed
+        }
+        if let Some(code) = actions.drop_invite {
+            self.ask(Ask::DropInvite(code)); // WHAT: asked of the server. WHY: Throw away was pressed
+        }
         if let Some(channel) = actions.channel {
             self.ask(Ask::UpdateChannel(channel));
         }
@@ -2062,6 +2087,52 @@ fn groups_section(ui: &mut egui::Ui, theme: ui::chrome::Theme, office: &mut Offi
             actions.make_group = Some(office.group_name.trim().to_string()); // WHAT: asked for. WHY: sent after drawing.
         }
     });
+}
+
+/// Invitations: one code for one person, used once, running out in a week.
+/// Made here, copied and sent by the administrator; listed until used, and
+/// thrown away from the list. Someone who already has an account uses one to
+/// bring in a new computer, with their own password.
+fn invitations_section(ui: &mut egui::Ui, theme: ui::chrome::Theme, office: &mut OfficePanel, actions: &mut PanelActions) {
+    ui.add_space(10.0); // WHAT: a gap. WHY: its own section
+    ui.label(RichText::new("Invitations").strong().size(12.0)); // WHAT: the heading. WHY: plain words
+    ui.label(
+        RichText::new("One code for one person. It works once and runs out in a week. Someone who already has an account can use one to bring in a new computer.")
+            .color(theme.faint)
+            .size(10.0),
+    ); // WHAT: what an invitation is. WHY: plain words
+    if let Some(made) = office.new_invite.clone() {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&made.code).monospace().size(14.0)); // WHAT: the code. WHY: what is sent to the person
+            if ui.small_button("Copy").clicked() {
+                ui.ctx().copy_text(made.code.clone()); // WHAT: copied. WHY: pasted into a message to them
+            }
+            if ui.small_button("Done").clicked() {
+                office.new_invite = None; // WHAT: put away. WHY: it stays in the list below until used
+            }
+        });
+        ui.label(RichText::new(format!("For {}. Send it to them yourself; nothing is emailed.", made.email)).color(theme.faint).size(10.0)); // WHAT: whose it is. WHY: plain words
+    }
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut office.invite_email).hint_text("their email").desired_width(170.0)); // WHAT: the address. WHY: the code works only for it
+        ui.add(egui::TextEdit::singleline(&mut office.invite_name).hint_text("their name").desired_width(110.0)); // WHAT: the name. WHY: shown in the list
+        ui.checkbox(&mut office.invite_viewer, "Viewer"); // WHAT: a viewer rather than an estimator. WHY: an invitation never makes an administrator
+        let ready = office.invite_email.contains('@'); // WHAT: something like an address typed. WHY: the server checks it properly
+        if ui.add_enabled(ready, egui::Button::new("Invite").small()).clicked() {
+            let role = if office.invite_viewer { "viewer" } else { "estimator" }; // WHAT: the role. WHY: as ticked
+            actions.make_invite = Some((office.invite_email.trim().to_string(), office.invite_name.trim().to_string(), role.to_string())); // WHAT: asked for. WHY: done after the panel is drawn
+        }
+    });
+    for invite in &office.invites {
+        ui.horizontal(|ui| {
+            let who = if invite.name.trim().is_empty() { invite.email.clone() } else { format!("{} ({})", invite.name, invite.email) }; // WHAT: who it is for. WHY: shown
+            let when = if invite.run_out || invite.used { "ran out".to_string() } else { format!("runs out {}", &invite.expires[..10.min(invite.expires.len())]) }; // WHAT: its date, or that it ran out. WHY: an administrator sees why somebody never joined
+            ui.label(RichText::new(format!("{who}, {}, {when}", invite.role)).size(10.0)); // WHAT: one line. WHY: plain words
+            if ui.small_button("Throw away").clicked() {
+                actions.drop_invite = Some(invite.code.clone()); // WHAT: asked for. WHY: sent to the wrong person, or not needed
+            }
+        });
+    }
 }
 
 fn people_section(
@@ -2551,7 +2622,7 @@ fn office_section(
                         );
                     }
                     ui.horizontal(|ui| {
-                        for (label, days) in [("30 days", 30u32), ("90 days", 90), ("Forever", 0)] {
+                        for (label, days) in [("7 days", 7u32), ("30 days", 30), ("90 days", 90), ("Forever", 0)] {
                             if ui.small_button(label).clicked() {
                                 actions.code_days = Some(days);
                             }
@@ -2560,6 +2631,7 @@ fn office_section(
                 }
             }
 
+            invitations_section(ui, theme, office, actions); // WHAT: one code per person, used once. WHY: the way in from outside the office, and the only one in the cloud
             people_section(ui, theme, office, people, me, actions);
             groups_section(ui, theme, office, people, actions); // WHAT: the groups, under the people. WHY: a folder can be given to a group, so the shop and the field see only theirs.
 

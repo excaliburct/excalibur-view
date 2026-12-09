@@ -1274,6 +1274,8 @@ fn schemas() -> Value {
             ("how", "string", "code, open or closed."),
             ("code", "string", "Only filled in for an administrator."),
             ("role", "string", "What a new account gets."),
+            ("until", "string", "When the code stops working, RFC 3339; empty for never."),
+            ("run_out", "boolean", "True when that date has gone by: nobody can join with the code until a new one is made."),
         ]),
         "UpdateSettings": object(&[
             ("running", "string", "This server's own version."),
@@ -1295,12 +1297,13 @@ fn schemas() -> Value {
             ("role", "string", "What they will be: viewer, estimator or admin."),
             ("expires", "string", "When it stops working, RFC 3339."),
             ("used", "boolean", "True when it has been used or has run out."),
+            ("run_out", "boolean", "True when its date has gone by (used is then true too)."),
         ]),
         "NewInvite": object(&[
             ("email", "string", "Who it is for."),
             ("name", "string", ""),
-            ("role", "string", "viewer, estimator or admin."),
-            ("days", "integer", "How many days it lasts. Thirty when not said."),
+            ("role", "string", "viewer or estimator; an administrator's invitation is made only on the server itself."),
+            ("days", "integer", "How many days it lasts: seven when not said, thirty at most."),
         ]),
         "Remote": object(&[
             ("off", "boolean", "Nobody has turned it on: the ordinary state."),
@@ -1352,7 +1355,8 @@ fn schemas() -> Value {
         "ChangeJoining": object(&[
             ("how", "string", "code, open or closed. Leave it out to keep what it is."),
             ("role", "string", "What a new account should get. Never admin."),
-            ("new_code", "boolean", "Throw the old code away and issue a new one."),
+            ("new_code", "boolean", "Throw the old code away and issue a new one. A new code lasts seven days unless days says otherwise."),
+            ("days", "integer", "How many days the code lasts from now; 0 for never (refused on a server in Excalibur's cloud, where 90 is the most)."),
         ]),
         "User": object(&[
             ("id", "string", ""),

@@ -1,0 +1,23 @@
+JOIN CODES RUN OUT
+
+A new join code now works for a week unless you pick 30 days, 90 days or
+Forever in Studio, Office. The panel says plainly when a code has run out.
+
+INVITE ONE PERSON AT A TIME
+
+Studio, Office, Invitations: type someone's email, press Invite, and send
+them the code yourself. It works once, for that email only, and runs out in
+a week. Someone who already has an account can use one to bring in a new
+computer with their own password. The list shows who hasn't joined yet, and
+you can throw one away.
+
+EVERY CHANGE WRITTEN DOWN
+
+Every change to how people join, and every invitation made, used or thrown
+away, is in the server's audit log.
+
+READY FOR EXCALIBUR'S CLOUD
+
+The office server can now run on its own machine in Excalibur's cloud, at
+your company's own web address, over HTTPS only. Nothing changes for an
+office that keeps its server in its own building.

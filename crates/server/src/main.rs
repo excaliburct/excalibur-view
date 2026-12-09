@@ -108,6 +108,7 @@ fn main() {
                 }
             }
         }
+        "--invite-admin" => invite_admin(given.get(2).map(String::as_str), given.get(3).map(String::as_str)), // WHAT: an administrator's invitation, made on the server itself. WHY: a server in the cloud has no office network to claim it from (docs/CLOUD-HOSTING.md)
         "--reopen-claim" | "--make-admin" | "--reset-admins" | "--retry-citadel-move" | "--upgrade-grace" => device_console(&first, Some(given.get(2..).map(|rest| rest.join(" ")).unwrap_or_default().as_str()).filter(|code| !code.is_empty())), // WHAT: the device list's console commands. WHY: §3 and the security review's M3; on the server itself
         #[cfg(windows)]
         "--install-citadel-cell" => { // WHAT: the Citadel cell installed from the office's private IT kit. WHY: View's public release never carries it (Creede, 2026-11-13)
@@ -172,13 +173,53 @@ fn device_console(command: &str, id: Option<&str>) {
     }
 }
 
+/// `--invite-admin <email> [days]`: an administrator's invitation for
+/// `email`, printed once, written in the audit log.
+fn invite_admin(email: Option<&str>, days: Option<&str>) {
+    let Some(email) = email else {
+        eprintln!("  Say whose: hyperview-server --invite-admin owner@company.com [days]"); // WHAT: how to use it. WHY: a person types it
+        std::process::exit(2);
+    };
+    let days = match days.map(|d| d.trim().parse::<u32>()) {
+        None => None, // WHAT: not said. WHY: a week
+        Some(Ok(days)) => Some(days), // WHAT: as said. WHY: checked by the invitation
+        Some(Err(_)) => {
+            eprintln!("  Days is a number: hyperview-server --invite-admin owner@company.com 7"); // WHAT: refused. WHY: plain words
+            std::process::exit(2);
+        }
+    };
+    #[allow(unused_mut)] // WHAT: only Windows changes it. WHY: no warning elsewhere
+    let mut config = Config::from_environment(); // WHAT: this server's settings. WHY: its data folder
+    #[cfg(windows)]
+    if std::env::var_os("HYPERVIEW_DATA").is_none() && hyperview_server::winsvc::data_folder().exists() { config.data = hyperview_server::winsvc::data_folder(); } // WHAT: the installed service's data. WHY: the same folder the service serves
+    match Store::open(&config.database(), &config.blobs()).and_then(|store| hyperview_server::api::invite_admin_here(&store, email, days)) {
+        Ok((code, until)) => {
+            println!("  An invitation for {} to be this server's administrator:", email.trim()); // WHAT: whose. WHY: a person reads it
+            println!();
+            println!("      {code}");
+            println!();
+            println!("  It works once, until {until}. In Excalibur View they type this server's address,"); // WHAT: how it is used. WHY: plain words
+            println!("  choose \"I haven't got an account yet\", and type this code. Their computer becomes the admin computer."); // WHAT: likewise. WHY: likewise
+        }
+        Err(why) => {
+            eprintln!("  {why}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn console() {
+    let config = Config::from_environment(); // WHAT: the settings, read once for the log. WHY: a cloud server writes its log where Fleet reads it
+    if config.in_the_cloud() {
+        log_to_file(&config.data); // WHAT: the log beside the data, kept to 10 MB and one older file. WHY: Fleet's log view reads it (/api/admin/logtail); the machine has nobody at its console
+    } else {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "hyperview_server=info,tower_http=warn".into()),
         )
         .init();
+    } // WHAT: the console otherwise. WHY: as it always was
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(e) => {
@@ -462,8 +503,8 @@ fn address() -> String {
 }
 
 /// A service has no console, so it writes down what it does next to the
-/// drawings, where the Fleet's log view also reads it.
-#[cfg(windows)]
+/// drawings, where the Fleet's log view also reads it. The Windows service,
+/// and a server in Excalibur's cloud.
 fn log_to_file(folder: &std::path::Path) {
     let _ = std::fs::create_dir_all(folder);
     let path = folder.join("hyperview-server.log");
@@ -488,14 +529,12 @@ fn log_to_file(folder: &std::path::Path) {
 /// WHAT: the service's log file, moved aside to `.1` once it passes 10 MB while
 /// the server runs. WHY: it was only moved at start, so a flood of refusals
 /// between restarts could fill the disk (audit, 2026-11-11).
-#[cfg(windows)]
 struct Rotating {
     file: std::fs::File,   // WHAT: the file written now. WHY: replaced when moved aside
     path: std::path::PathBuf, // WHAT: where it lives. WHY: reopened there
     written: u64,          // WHAT: bytes since the size was last looked at. WHY: looked at once a megabyte, not every line
 }
 
-#[cfg(windows)]
 impl std::io::Write for Rotating {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let n = self.file.write(bytes)?; // WHAT: written. WHY: the log line
