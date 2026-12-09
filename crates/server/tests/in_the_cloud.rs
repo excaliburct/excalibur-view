@@ -1024,3 +1024,76 @@ fn an_administrators_invitation_is_never_listed_and_invitations_are_long() {
         ); // WHAT: the longer shape. WHY: review L4: an invitation is pasted, so it carries 32 more bits
     }
 }
+
+/// A cloud server whose signed licence switches on `modules`, signed with a
+/// key only this test trusts.
+fn start_licensed(modules: &[&str]) -> Cloud {
+    use ed25519_dalek::Signer as _; // WHAT: signing. WHY: the licence is really signed
+    let key = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]); // WHAT: a made-up licence key. WHY: only this test's server trusts it
+    let mut licence = hub::license::License {
+        id: "evl_cloud".into(),
+        company: "Acme Steel".into(),
+        edition: hub::license::Edition::Office,
+        users: 0,
+        updates_through: "2099-12-31".into(),
+        issued: "2026-12-09".into(),
+        note: String::new(),
+        modules: modules
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect(),
+        key: "cloud-test-2026".into(),
+        signature: String::new(),
+    }; // WHAT: the company's licence. WHY: the parts are switched on by it, in the cloud as anywhere
+    licence.signature = hub::update::hex(&key.sign(&licence.signing_payload()).to_bytes()); // WHAT: signed. WHY: an unsigned licence switches nothing on
+    let text = serde_json::to_string(&licence).unwrap(); // WHAT: as it is installed. WHY: below
+    let keys = vec![(
+        "cloud-test-2026".to_string(),
+        key.verifying_key().to_bytes(),
+    )]; // WHAT: the test's key, trusted by the cloud server. WHY: it checks the licence as it starts
+    start_with(
+        move |store| store.set_setting("license", &text).unwrap(), // WHAT: the signed licence, kept where the server keeps it. WHY: the cloud server starts with it and checks it against the test's key
+        move |config| config.license_keys_for_tests = keys,
+    )
+}
+
+#[test]
+fn the_cad_and_archetype_parts_run_on_the_same_cloud_server_when_licensed() {
+    let both = start_licensed(&["cad", "archetype"]); // WHAT: a company licensed for CAD and Archetype. WHY: one server per company carries all three (Creede, 2026-12-09)
+    let (sam, sams) = first_admin(&both);
+    for path in ["/api/v1/cad/drawings", "/api/v1/archetype/jobs"] {
+        let answer = both.call(&Call {
+            token: Some(&sam),
+            device: Some(&sams),
+            ..Call::new("GET", path)
+        }); // WHAT: each part, through the front. WHY: the same door as View's
+        assert_eq!(answer.status, 200, "{path}: {}", answer.body);
+        assert_eq!(
+            answer.strict.as_deref(),
+            Some("max-age=31536000"),
+            "{path} answers over HTTPS only too"
+        ); // WHAT: HSTS. WHY: one door for every part
+    }
+    let plain = both.call(&Call {
+        from: None,
+        token: Some(&sam),
+        device: Some(&sams),
+        ..Call::new("GET", "/api/v1/cad/drawings")
+    }); // WHAT: CAD's route straight to the server, no front. WHY: refused like every route
+    assert_eq!(plain.status, 426);
+    let view_only = start(|_| {}); // WHAT: a company with no licence for them. WHY: the parts aren't there
+    let (sam, sams) = first_admin(&view_only);
+    for path in ["/api/v1/cad/drawings", "/api/v1/archetype/jobs"] {
+        assert_eq!(
+            view_only
+                .call(&Call {
+                    token: Some(&sam),
+                    device: Some(&sams),
+                    ..Call::new("GET", path)
+                })
+                .status,
+            404,
+            "{path} without the licence"
+        ); // WHAT: not there. WHY: licence-gated, as on an office's own server
+    }
+}
