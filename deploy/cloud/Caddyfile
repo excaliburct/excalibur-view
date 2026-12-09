@@ -1,0 +1,41 @@
+# WHAT: the web front for one company's Excalibur View server: HTTPS for its address (a Let's Encrypt certificate, renewed by
+#       Caddy; on a rehearsal machine, Caddy's own local authority), every request passed to the Office Server on 127.0.0.1:8714,
+#       and plain HTTP refused. setup.sh fills in __DOMAIN__ and __TLS__ (empty for Let's Encrypt, "tls internal" for a rehearsal).
+# WHY: docs/CLOUD-HOSTING.md; the Office Server listens on this machine only and takes a request only when this front says it
+#      came in over HTTPS (crate::cloud). Caddy replaces any X-Forwarded-For or X-Forwarded-Proto a caller sends, and the
+#      headers below that it would pass through as written are taken off, so no caller can name its own address
+{
+	email hello@excaliburct.com # WHAT: who Let's Encrypt writes to about the certificate. WHY: a renewal problem reaches a person
+	servers {
+		protocols h1 h2 # WHAT: HTTP/1.1 and HTTP/2 only. WHY: HTTP/3 needs UDP 443, which the firewall keeps shut; nothing is advertised that can't be reached
+		timeouts {
+			read_header 10s # WHAT: a request's headers must arrive within 10 s. WHY: a caller trickling headers can't hold connections open
+			idle 2m # WHAT: an idle kept-alive connection closes after 2 minutes. WHY: connections are given back
+		}
+	}
+}
+
+__DOMAIN__ {
+	__TLS__
+	reverse_proxy 127.0.0.1:8714 { # WHAT: every request to the Office Server on this machine. WHY: it answers nothing else
+		header_up -CF-Connecting-IP # WHAT: taken off. WHY: Caddy would pass a caller's own claim through
+		header_up -True-Client-IP # WHAT: taken off. WHY: the same
+		header_up -X-Real-IP # WHAT: taken off. WHY: the same
+		header_up -Forwarded # WHAT: taken off. WHY: the same; X-Forwarded-For, set by Caddy, is the one the server reads
+	}
+	header {
+		-Server # WHAT: no server name in answers. WHY: nothing to fingerprint
+		-Via # WHAT: no proxy name either. WHY: the same
+		Strict-Transport-Security "max-age=31536000" # WHAT: HTTPS only, for a year. WHY: a browser never tries plain HTTP here again
+		X-Content-Type-Options "nosniff" # WHAT: never guess a kind. WHY: a file somebody put up is never read as a page
+		X-Frame-Options "DENY" # WHAT: never in a frame. WHY: no answer here is a web page
+		Referrer-Policy "no-referrer" # WHAT: no address passed on. WHY: an address with an id in it stays here
+	}
+}
+
+http://__DOMAIN__ {
+	header -Server # WHAT: no server name in the refusal. WHY: nothing to fingerprint
+	respond "This server answers over HTTPS only: https://__DOMAIN__" 403 { # WHAT: plain HTTP refused, not redirected. WHY: a program that sent a password here learns at once; Caddy still answers the certificate check
+		close # WHAT: the connection ends with the answer. WHY: nothing more is read
+	}
+}

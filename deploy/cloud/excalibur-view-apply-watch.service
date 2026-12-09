@@ -1,0 +1,14 @@
+# WHAT: one check, as root, that excalibur-view-apply.path is watching: writes its state to /var/lib/excalibur-view-update/watch.json
+#       for the server's report to Fleet, and starts it again if it stopped (/usr/local/sbin/excalibur-view-apply-update --watch).
+# WHY: docs/CLOUD-HOSTING.md, "Updates"; the server is boxed in and can't ask systemd, and a stopped watcher would block updates silently
+[Unit]
+Description=Check that Excalibur View's update watcher is running
+
+[Service]
+# WHAT: one run, then done. WHY: started by its timer
+Type=oneshot
+ExecStart=/usr/local/sbin/excalibur-view-apply-update --watch
+TimeoutStartSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

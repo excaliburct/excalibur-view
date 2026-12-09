@@ -1,0 +1,6 @@
+# WHAT: the public half of every key an Excalibur View release is signed with, one per line: its name, then the
+#       Ed25519 public key as 64 hex digits. The same list as crates/hyperview/src/trust.rs (KEYS); a test checks
+#       (crates/server/tests/in_the_cloud.rs). setup.sh installs root's own copy at /etc/excalibur-view/release-public-key.txt.
+# WHY: root's update script (apply-update.sh) checks every server program's signature with this copy before it runs
+#      anything, and never takes the server's word for it
+mesafab-2026 14d93acf4729859a3a7b01f458e118173a7a1859305193e84c3bd7513eb72790

@@ -1,0 +1,13 @@
+# WHAT: runs excalibur-view-apply-watch.service 2 minutes after boot and every 5 minutes after that.
+# WHY: Fleet knows within minutes when updates can't go in, and the watcher comes back by itself
+[Unit]
+Description=Check Excalibur View's update watcher every 5 minutes
+
+[Timer]
+# WHAT: 2 minutes after boot. WHY: the first report soon after a restart
+OnBootSec=2min
+# WHAT: then every 5 minutes. WHY: the server's report counts a look older than 15 minutes as unknown
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

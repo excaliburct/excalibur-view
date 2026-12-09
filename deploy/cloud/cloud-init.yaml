@@ -1,0 +1,50 @@
+#cloud-config
+# WHAT: the first-boot script for one company's Excalibur View server (Ubuntu 24.04 LTS), given to the new machine as its
+#       "User data". It makes the deploy user the HP logs in as (the HP's View cloud key only), shuts off password and root
+#       logins, turns on the firewall (SSH, HTTP for the certificate check, HTTPS), automatic security updates and fail2ban.
+#       The placeholder under ssh_authorized_keys is the HP's public key line; deploy/cloud/user-data.sh fills it in and checks it. Everything else is done
+#       by deploy/cloud/setup.sh over SSH.
+# WHY: docs/CLOUD-HOSTING.md; the machine is reachable only with the HP's own key from its first minute, as Roundtable's is
+
+users:
+  - name: deploy                                  # WHAT: the one login. WHY: setup and releases run as it
+    groups: [sudo]                                # WHAT: may run setup as root. WHY: installing packages and services; lock-deploy.sh narrows it after
+    shell: /bin/bash                              # WHAT: a normal shell. WHY: the setup scripts are bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"                # WHAT: no password prompt. WHY: the account has no password at all
+    lock_passwd: true                             # WHAT: password login impossible. WHY: only the key below gets in
+    ssh_authorized_keys:
+      - __DEPLOY_KEY__                            # WHAT: the HP's public key for View cloud servers. WHY: the only way in over SSH
+
+ssh_pwauth: false                                 # WHAT: no password logins over SSH. WHY: keys only
+disable_root: true                                # WHAT: no root login over SSH. WHY: deploy uses sudo instead
+
+package_update: true                              # WHAT: fresh package lists. WHY: install the newest fixes
+package_upgrade: true                             # WHAT: every package brought up to date on first boot. WHY: start patched
+packages:
+  - ufw                                           # WHAT: the firewall. WHY: only SSH and web are open
+  - unattended-upgrades                           # WHAT: automatic security updates. WHY: patched without anyone logging in
+  - fail2ban                                      # WHAT: blocks addresses that keep failing to log in. WHY: less noise and risk on SSH
+
+write_files:
+  - path: /etc/apt/apt.conf.d/20auto-upgrades     # WHAT: turns automatic updates on daily. WHY: see unattended-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  - path: /etc/ssh/sshd_config.d/60-excalibur.conf  # WHAT: SSH held to keys, and no forwarding of other connections. WHY: the deploy login runs setup and nothing else
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      AllowUsers deploy
+      AllowTcpForwarding no
+      X11Forwarding no
+
+runcmd:
+  - [ufw, default, deny, incoming]                # WHAT: everything closed by default. WHY: open only what's needed
+  - [ufw, default, allow, outgoing]               # WHAT: the server may reach out. WHY: updates, the publisher's feed, Backblaze
+  - [ufw, allow, OpenSSH]                         # WHAT: SSH open. WHY: the HP's key logs in this way; fail2ban bans addresses that fail. Not ufw's "limit": it locked the HP out after six quick logins in the rehearsal
+  - [ufw, allow, "80/tcp"]                        # WHAT: plain web open. WHY: Let's Encrypt's certificate check; everything else there is refused (Caddyfile)
+  - [ufw, allow, "443/tcp"]                       # WHAT: HTTPS open. WHY: Excalibur View and Fleet reach the server here
+  - [ufw, "--force", enable]                      # WHAT: firewall on. WHY: see above
+  - [systemctl, enable, "--now", fail2ban]        # WHAT: login blocking on. WHY: see fail2ban
+  - [systemctl, restart, ssh]                     # WHAT: SSH with the settings above. WHY: they apply from the first login

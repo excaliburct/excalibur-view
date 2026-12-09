@@ -1,0 +1,15 @@
+# WHAT: watches the server's staging folder for the one thing it can ask root for: a checked server update (apply.request), and
+#       starts excalibur-view-apply.service when one appears.
+# WHY: docs/CLOUD-HOSTING.md, "Updates"; the server stays boxed in without root, and root acts only on what the release key signed
+[Unit]
+Description=Watch for an Excalibur View server update
+# WHAT: no start limit. WHY: the watcher must never stop by itself; excalibur-view-apply-watch.timer starts it again if it does
+StartLimitIntervalSec=0
+
+[Path]
+# WHAT: the request file the server writes last. WHY: everything root needs is staged before it appears
+PathExists=/var/lib/excalibur-view/data/server-update/apply.request
+Unit=excalibur-view-apply.service
+
+[Install]
+WantedBy=multi-user.target
