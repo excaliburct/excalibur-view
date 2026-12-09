@@ -50,6 +50,10 @@ like this machine, so one stranger's wrong guesses can hold up everyone else's s
 server never believes a forwarded address unless a proxy is expected, so a program on the server can't claim a new
 address with each guess.
 
+**In Excalibur's cloud** (0.8.4, `HYPERVIEW_CLOUD=on`): the same program on its own small Linux machine per company,
+behind Caddy on the company's own HTTPS address, everybody counted as outside, its own updates checked and put in by
+root. See docs/CLOUD-HOSTING.md and `deploy/cloud/`.
+
 **HTTPS only, once every seat has moved.** The API's port answers HTTPS and plain HTTP together, so seats from
 before 0.7.0 keep working through an update. Once every computer in the office runs 0.7.0 or newer, set
 `HYPERVIEW_HTTPS_ONLY=on` on the service and restart it. Plain HTTP from any other computer is then refused before it

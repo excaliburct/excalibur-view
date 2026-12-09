@@ -108,17 +108,25 @@ from their Cloudflare dashboard without asking anybody.
 ## Build order
 
 1. ~~Rate limiting on sign-in and joining, and a join code that can expire.~~
-   Done, except the expiring code.
+   Done. Since 0.8.4 a code runs out in a week unless the administrator picks
+   another life (Forever is still there, on purpose), and invitations name one
+   person, work once and run out in a week.
 2. ~~The connector: fetch, verify, run, restart, report.~~ Done.
 3. ~~The Office panel: token in, address out, and a sealed server saying why
    not.~~ Done.
 4. ~~A seat that falls back to the public address when the broadcast finds
    nothing.~~ Done.
 
-What is left of item one: **the join code still never expires.** An unexpiring
-server-wide secret was defensible when the only way to type it was to be
-standing in the building. It is the weakest thing about a server with a public
-address, and it is the next thing to do here.
+Item one is finished (0.8.4): a new office's first code, and every new code,
+runs out in a week unless the administrator picks 30 days, 90 days or Forever,
+and the Office panel says plainly when it has run out. Invitations (Studio,
+Office, Invitations) are the better way in from outside: one person, once, a
+week. Every change to joining and every invitation made, used or thrown away is
+in the audit log. The rate limits are proven through a proxy that passes on the
+caller's address (`crates/server/tests/in_the_cloud.rs`).
+
+Hosting on our domain is now Excalibur's cloud: one server per company, behind
+its own HTTPS address, set up from `deploy/cloud/` (docs/CLOUD-HOSTING.md).
 
 Nobody has run this against a real Cloudflare tunnel yet. Everything above is
 built and tested, including the parts that refuse — a digest that does not

@@ -304,6 +304,11 @@ Citadel's existing `citadel-request/1` signing stays exactly as it is, for LatCo
 - **View, CAD, Archetype:**
   - Signing in, joining and every API call also need an approved device (§4).
   - The join code and invitations stay as a second way in for computers outside the office network.
+  - An invitation made out to somebody who already has an account brings in a new computer for them, with their own
+    password (counted as a sign-in): the account keeps its own role, and the computer comes in as an ordinary one
+    (0.8.4). On a server in Excalibur's cloud (docs/CLOUD-HOSTING.md) every computer is outside, so this and the join
+    are the only ways in; the first administrator's invitation is made on the server itself
+    (`hyperview-server --invite-admin <email>`) and makes their computer the admin computer.
   - A seat that already holds a valid session when it first meets 0.7.0 **enrolls itself and is approved automatically**: it was admitted before. Mesa Fab's seats change nothing.
   - The office's View admins are made device admins on the same rule.
 - **LatCon Estimating:**
