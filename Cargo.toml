@@ -32,7 +32,7 @@ lto = "thin"
 codegen-units = 4
 # WHAT: no symbol names and no debug information in what ships. WHY: the
 # programs are machine code already; without function names in them, reading
-# one back is far slower work (Creede, 2026-11-11: make reverse engineering
+# one back is far slower work (decided 2026-11-11: make reverse engineering
 # nearly impossible). A crash report still names the version, which is what
 # finding a fault needs.
 strip = "symbols"

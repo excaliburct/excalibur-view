@@ -1059,7 +1059,7 @@ fn start_licensed(modules: &[&str]) -> Cloud {
 
 #[test]
 fn the_cad_and_archetype_parts_run_on_the_same_cloud_server_when_licensed() {
-    let both = start_licensed(&["cad", "archetype"]); // WHAT: a company licensed for CAD and Archetype. WHY: one server per company carries all three (Creede, 2026-12-09)
+    let both = start_licensed(&["cad", "archetype"]); // WHAT: a company licensed for CAD and Archetype. WHY: one server per company carries all three (decided 2026-12-09)
     let (sam, sams) = first_admin(&both);
     for path in ["/api/v1/cad/drawings", "/api/v1/archetype/jobs"] {
         let answer = both.call(&Call {

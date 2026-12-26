@@ -651,7 +651,7 @@ fn a_drawing_keeps_its_folder_and_one_issued_again_replaces_only_the_one_in_the_
 fn a_calibrated_beam(points: f64) -> String {
     let mut m = annot::Markup::new(annot::Subtype::Line); // WHAT: a line markup. WHY: a length tool makes one
     m.set("IT", pdf::Object::name("LineDimension")); // WHAT: a length. WHY: as the viewer marks it
-    m.set_subject("W10x22"); // WHAT: Mesa's beam. WHY: the shape on the bid that came back unscaled
+    m.set_subject("W10x22"); // WHAT: the office's beam. WHY: the shape on the bid that came back unscaled
     m.set_line([100.0, 100.0], [100.0 + points, 100.0]); // WHAT: its two ends. WHY: its length on paper
     m.set("Measure", pdf::Object::Dict(annot::measure::imperial(48.0, "calibrated, 1/4\" = 1'-0\"", 16).write())); // WHAT: the calibration, carried on the markup. WHY: hyperview's sheet.rs writes it on every measurement
     encoded(m)
@@ -659,7 +659,7 @@ fn a_calibrated_beam(points: f64) -> String {
 
 #[test]
 fn a_markup_measured_on_a_sheet_calibrated_in_the_viewer_comes_back_scaled() {
-    // Mesa, 2026-11-24: 17 markups on a sheet calibrated in the viewer came
+    // An office, 2026-11-24: 17 markups on a sheet calibrated in the viewer came
     // back to Fabwire as "their sheet has no scale", and were left out.
     let server = start(); // WHAT: a server. WHY: over the wire
     let project = server.post("/projects", json!({ "number": "2655", "name": "Pueblo West" })); // WHAT: a bid's project. WHY: pulled whole
@@ -688,7 +688,7 @@ fn a_calibration() -> String {
 
 #[test]
 fn a_scale_set_in_the_viewer_is_kept_by_the_office_and_measures_the_takeoff() {
-    // Mesa, 2026-11-24: the scale set on p.25 lived only in one seat's
+    // An office, 2026-11-24: the scale set on p.25 lived only in one seat's
     // downloaded copy. The next open downloaded the drawing again without it,
     // and the server's takeoff never had it.
     let server = start(); // WHAT: a server. WHY: over the wire

@@ -561,7 +561,7 @@ pub struct Doc {
     pub scales: BTreeMap<u32, Option<Measure>>,
     /// Scales the user has set on a drawing from the office server, not yet
     /// sent to it. `None` means cleared.
-    pub scales_to_send: BTreeMap<u32, Option<Measure>>, // WHAT: each sheet's scale waiting to go up. WHY: a scale kept only in this seat's downloaded copy was lost on the next open, and the takeoff on the server never had it (Mesa, 2026-11-24)
+    pub scales_to_send: BTreeMap<u32, Option<Measure>>, // WHAT: each sheet's scale waiting to go up. WHY: a scale kept only in this seat's downloaded copy was lost on the next open, and the takeoff on the server never had it (reported by an office, 2026-11-24)
     /// The office's revision of each sheet's scale this tab last took.
     pub server_scales_at: BTreeMap<u32, u64>, // WHAT: how far each sheet's office scale is known. WHY: a clear is taken once, and an older answer never undoes a newer one (review M5)
     pub draft: Option<Draft>,
@@ -1947,7 +1947,7 @@ mod tests {
 
     #[test]
     fn a_scale_set_on_an_office_drawing_waits_to_go_to_the_office_and_one_set_on_another_seat_is_taken() {
-        // Mesa, 2026-11-24: a scale set on p.25 lived only in this seat's
+        // An office, 2026-11-24: a scale set on p.25 lived only in this seat's
         // copy, and was gone the next time the drawing opened.
         let mut ours = a_tab("ours"); // WHAT: a drawing from the office server. WHY: the case that lost its scale
         ours.attached = Some(crate::sync::Attached { set: "set_1".into(), revision: 0, sent: HashSet::default() }); // WHAT: attached to its set. WHY: as a download is

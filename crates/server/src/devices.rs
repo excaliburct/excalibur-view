@@ -262,8 +262,8 @@ pub fn begin(server: &Server) {
 /// - `licensing_began`, which every server since 0.6.x writes at its first
 ///   start, older than `devices_began` by more than [`DATE_MARGIN`]: on a
 ///   fresh install both are written in the same start, by the same clock,
-///   so skew moves them together. This is the way Mesa Fab's 0.7.1 database,
-///   which already has its device table, is told from `LatCon`'s.
+///   so skew moves them together. This is the way an office's 0.7.1 database,
+///   which already has its device table, is told from a fresh install's.
 fn upgraded(db: &Connection, began: time::OffsetDateTime) -> rusqlite::Result<bool> {
     let people: i64 = db.query_row("SELECT count(*) FROM people", [], |r| r.get(0))?; // WHAT: how many accounts there are. WHY: an office with nobody has nobody to carry over
     if people == 0 {
@@ -285,7 +285,7 @@ fn upgraded(db: &Connection, began: time::OffsetDateTime) -> rusqlite::Result<bo
         .as_deref()
         .and_then(parse)
         .is_some_and(|l| l < began - DATE_MARGIN); // WHAT: whether licensing began well before the device list. WHY: a fresh install writes both in one start
-    Ok(marked > 0 || long_before) // WHAT: either marker. WHY: a direct upgrade has the first, Mesa's 0.7.1 database the second
+    Ok(marked > 0 || long_before) // WHAT: either marker. WHY: a direct upgrade has the first, an office's 0.7.1 database the second
 }
 
 /// The first start after an upgrade from before 0.7.0 (§3a), once: computers
@@ -2032,7 +2032,7 @@ mod tests {
             .unwrap(); // WHAT: the grace open. WHY: so only the state can refuse
         store
             .with(|db| {
-                db.execute("INSERT INTO people (id, name, email, password, role, created) VALUES ('usr_dana', 'Dana', 'dana@mesa.example', 'x', 'admin', '2026-03-02T09:00:00Z')", [])?; // WHAT: an administrator from before the device list. WHY: the strongest account the grace takes
+                db.execute("INSERT INTO people (id, name, email, password, role, created) VALUES ('usr_dana', 'Dana', 'dana@shop.example', 'x', 'admin', '2026-03-02T09:00:00Z')", [])?; // WHAT: an administrator from before the device list. WHY: the strongest account the grace takes
                 for (id, state) in [("dev_refused", state::REFUSED), ("dev_removed", state::REMOVED), ("dev_waiting", state::WAITING)] {
                     db.execute("INSERT INTO devices (id, public_key, app, machine, state, asked, changed) VALUES (?1, ?1, 'view', 'PC', ?2, '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z')", params![id, state])?; // WHAT: one computer in each state. WHY: only the waiting one may move
                 }
@@ -2074,7 +2074,7 @@ mod tests {
                     &server,
                     &Grace::Waiting(Box::new(device(id))),
                     "usr_dana",
-                    "dana@mesa.example",
+                    "dana@shop.example",
                     "admin",
                     "192.168.1.20"
                 )
@@ -2088,7 +2088,7 @@ mod tests {
                 &server,
                 &Grace::Waiting(Box::new(device("dev_waiting"))),
                 "usr_dana",
-                "dana@mesa.example",
+                "dana@shop.example",
                 "admin",
                 "192.168.1.20"
             )

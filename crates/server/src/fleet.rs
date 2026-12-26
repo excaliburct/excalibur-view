@@ -506,7 +506,7 @@ async fn update(
 fn take_cell(server: &Server, release: &Release, part: &[u8]) -> Landed {
     if !crate::office::licensed(server).contains(&hub::license::Module::Citadel) {
         tracing::warn!("refused a pushed Citadel cell {}: {}", release.version, crate::cellbundle::NOT_LICENSED); // WHAT: said. WHY: an unlicensed office never holds the cell
-        return refused(crate::cellbundle::NOT_LICENSED); // WHAT: refused. WHY: Creede, 2026-11-13: only offices licensed for citadel
+        return refused(crate::cellbundle::NOT_LICENSED); // WHAT: refused. WHY: decided 2026-11-13: only offices licensed for citadel
     }
     let Some(home) = server.config.program_folder.clone().or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf))) else {
         return refused("this server doesn't know its own folder"); // WHAT: refused. WHY: nowhere to keep it
@@ -1091,10 +1091,10 @@ mod tests {
         let store = crate::Store::open(&config.database(), &config.blobs()).expect("a store"); // WHAT: its store. WHY: the licence
         let server = Server::new(store, config); // WHAT: the server. WHY: below
         let release: Release = serde_json::from_value(serde_json::json!({"version":"9.1.0","channel":"stable","platform":hub::feed::CITADEL_PLATFORM,"published":"","notes":"","bytes":4,"digest":"00","download":"","signature":"","key":"","minimum_api_version":1})).unwrap(); // WHAT: a cell part's manifest (its signature is checked before this step). WHY: below
-        let landed = take_cell(&server, &release, b"part"); // WHAT: pushed to an office with no licence for citadel. WHY: Mesa Fab's case
-        assert!(landed.written.is_empty() && landed.skipped.iter().any(|s| s.contains(crate::cellbundle::NOT_LICENSED)), "refused: {:?}", landed.skipped); // WHAT: refused, said. WHY: Creede, 2026-11-13
+        let landed = take_cell(&server, &release, b"part"); // WHAT: pushed to an office with no licence for citadel. WHY: an office without citadel
+        assert!(landed.written.is_empty() && landed.skipped.iter().any(|s| s.contains(crate::cellbundle::NOT_LICENSED)), "refused: {:?}", landed.skipped); // WHAT: refused, said. WHY: decided 2026-11-13
         assert!(!folder.join(crate::cellbundle::PARTS).exists(), "nothing of the cell is kept"); // WHAT: nothing held. WHY: an unlicensed office never holds the cell
-        let mut licence = hub::license::License { id: "evl_cell".into(), company: "Example Steel".into(), edition: hub::license::Edition::Office, users: 0, updates_through: "2099-12-31".into(), issued: "2026-11-13".into(), note: String::new(), modules: vec!["citadel".into()], key: "fleet-cell-test".into(), signature: String::new() }; // WHAT: a licence listing citadel. WHY: LatCon's case
+        let mut licence = hub::license::License { id: "evl_cell".into(), company: "Example Steel".into(), edition: hub::license::Edition::Office, users: 0, updates_through: "2099-12-31".into(), issued: "2026-11-13".into(), note: String::new(), modules: vec!["citadel".into()], key: "fleet-cell-test".into(), signature: String::new() }; // WHAT: a licence listing citadel. WHY: an office licensed for citadel
         licence.signature = hub::update::hex(&ed25519_dalek::Signer::sign(&signing, &licence.signing_payload()).to_bytes()); // WHAT: signed with the test key. WHY: trusted by this server only
         crate::license::install(&server, &serde_json::to_string(&licence).unwrap()).expect("the licence"); // WHAT: installed. WHY: the office is now licensed
         let landed = take_cell(&server, &release, b"part"); // WHAT: pushed again. WHY: now taken

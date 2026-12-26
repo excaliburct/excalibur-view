@@ -96,7 +96,7 @@ fn world() -> World {
         work.join("age-recipients.txt"),
         format!("# public key: {pubk}\n{pubk}\n"),
     )
-    .unwrap(); // WHAT: the public key file. WHY: what Creede places.
+    .unwrap(); // WHAT: the public key file. WHY: what the owner places.
     let id = root.join("id.txt");
     std::fs::write(&id, format!("# public key: {pubk}\n{}\n", secret_line())).unwrap(); // WHAT: the right private key (kept off the server). WHY: the drill's key.
     let wrong = root.join("wrong.txt");
@@ -728,10 +728,10 @@ fn a_locked_key_is_opened_once_beside_itself_and_never_left_behind() {
     assert_eq!(job(&w).backup().code, 0); // WHAT: a backup to drill. WHY: the setup.
     let stick = w.root.join("stick");
     std::fs::create_dir_all(&stick).unwrap();
-    let locked = stick.join("key.age"); // WHAT: Creede's USB stick. WHY: where the locked key lives.
+    let locked = stick.join("key.age"); // WHAT: the owner's USB stick. WHY: where the locked key lives.
     let mut b = b"FAKEPASS1\n".to_vec();
     b.extend(std::fs::read(&w.id).unwrap());
-    std::fs::write(&locked, b).unwrap(); // WHAT: the key, locked. WHY: as Creede keeps it.
+    std::fs::write(&locked, b).unwrap(); // WHAT: the key, locked. WHY: as the owner keeps it.
     let e = drill(&w, &locked, "s-locked").run();
     assert_eq!(e.code, 0, "{e:?}"); // WHAT: a full drill with it. WHY: every file opens with one passphrase.
     assert_eq!(
@@ -1680,7 +1680,7 @@ fn with_real_age_the_backup_cannot_be_read_without_the_private_key() {
             .unwrap()
             .status
             .success());
-    } // WHAT: make them. WHY: as Creede does on his own machine.
+    } // WHAT: make them. WHY: as the owner does on their own machine.
     let pubk = std::fs::read_to_string(&key)
         .unwrap()
         .lines()
@@ -1980,7 +1980,7 @@ fn the_citadel_cell_s_newest_backup_goes_off_site_and_the_drill_checks_it() {
     let with_cell = Job {
         citadel: Some(cell.clone()),
         ..job(&w)
-    }; // WHAT: the job with the cell's folder. WHY: as on LatCon's server
+    }; // WHAT: the job with the cell's folder. WHY: as on an office's server
     assert_eq!(with_cell.backup().code, 0); // WHAT: tonight's backup. WHY: the cell's copy goes with it
     let log = std::fs::read_to_string(w.work.join("view/offsite.log")).unwrap(); // WHAT: the job's log. WHY: it says what went
     assert!(

@@ -32,7 +32,7 @@ use axum::response::{IntoResponse, Response}; // WHAT: an answer. WHY: the door 
 use crate::api::{Server, Shared}; // WHAT: the server's state. WHY: the door and the start read its settings
 
 /// How many days a join code lasts when nobody said, on any server.
-pub const CODE_DAYS: u32 = 7; // WHAT: a week. WHY: long enough to hand round an office, short enough that a code in an old group chat stops working (Creede's brief, 2026-12-09)
+pub const CODE_DAYS: u32 = 7; // WHAT: a week. WHY: long enough to hand round an office, short enough that a code in an old group chat stops working (the brief, 2026-12-09)
 
 /// The longest a join code may last on a server in the cloud.
 pub const LONGEST_CODE_DAYS: u32 = 90; // WHAT: about three months. WHY: the longest choice the Office panel offers; a code that never runs out is refused there

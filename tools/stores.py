@@ -24,7 +24,7 @@ import urllib.request  # WHAT: the HTTP client in the standard library. WHY: not
 
 
 class StoreError(Exception):  # WHAT: the one error these scripts stop with. WHY: the caller prints it and exits 1, no stack trace.
-    pass  # WHAT: nothing more than the message. WHY: the message is what Creede reads.
+    pass  # WHAT: nothing more than the message. WHY: the message is what the owner reads.
 
 
 def say(message):  # WHAT: one line of progress. WHY: the job log shows what it is doing.

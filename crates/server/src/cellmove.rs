@@ -709,7 +709,7 @@ mod tests {
         assert!(
             service.there.get() && service.running.get() && service.enabled.get(),
             "after a failure 1.0 is installed, enabled and running again"
-        ); // WHAT: put back. WHY: LatCon keeps estimating
+        ); // WHAT: put back. WHY: the office keeps estimating
         assert!(words.contains("started again"), "said: {words}"); // WHAT: said. WHY: the admin knows estimating carries on
         assert!(
             std::fs::read_to_string(dir.join("args"))
@@ -934,7 +934,7 @@ mod tests {
         let (store, dir) = store(); // WHAT: a fresh store. WHY: nothing recorded yet
         let old = dir.join("Citadel Server"); // WHAT: the 1.0 folder. WHY: there to move
         std::fs::create_dir_all(&old).unwrap(); // WHAT: made. WHY: likewise
-        let service = Service::new(true, false); // WHAT: 1.0, installed and running. WHY: as at LatCon
+        let service = Service::new(true, false); // WHAT: 1.0, installed and running. WHY: as at a real office
         let refused = fake(
             &dir,
             &line("refused", 3, ",\"reason\":\"not a 1.0 folder\""),

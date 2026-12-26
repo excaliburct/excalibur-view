@@ -34,7 +34,7 @@ pub struct Shared {
     #[serde(default)]
     pub verified: bool, // WHAT: whether an app has seen its office certificate verified. WHY: guard 6: never accepted unverified after
     #[serde(flatten)]
-    pub other: serde_json::Map<String, serde_json::Value>, // WHAT: every other field in the file, as it was. WHY: another app (View, CAD, Archetype, LatCon Estimating) may keep more there, and no app loses it
+    pub other: serde_json::Map<String, serde_json::Value>, // WHAT: every other field in the file, as it was. WHY: another app (View, CAD, Archetype, the estimating program) may keep more there, and no app loses it
 }
 
 /// Where the shared file is for this user. On an iPad or iPhone, a file an
@@ -332,7 +332,7 @@ pub struct Certificate {
     pub company: String,             // WHAT: the office's name. WHY: shown
     pub license: String,             // WHAT: its licence id. WHY: shown
     pub pin: String, // WHAT: the 8714 pin it vouches for. WHY: must match the connection
-    pub citadel_pin: Option<String>, // WHAT: the cell's 47110 pin, if any. WHY: LatCon Estimating checks it
+    pub citadel_pin: Option<String>, // WHAT: the cell's 47110 pin, if any. WHY: the estimating program checks it
     pub issued: String,              // WHAT: YYYY-MM-DD. WHY: shown
 }
 
@@ -655,7 +655,7 @@ mod tests {
         use ed25519_dalek::Signer;
         let key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
         let public = crate::update::hex(&key.verifying_key().to_bytes());
-        let statement = format!("excalibur-office-cert/1\ncompany LatCon\nlicense lic_1\npin {}\ncitadel-pin none\nissued 2026-11-11\n", "b".repeat(64));
+        let statement = format!("excalibur-office-cert/1\ncompany Example Steel\nlicense lic_1\npin {}\ncitadel-pin none\nissued 2026-11-11\n", "b".repeat(64));
         let text = format!(
             "{statement}signature office-2026 {}\n",
             crate::update::hex(&key.sign(statement.as_bytes()).to_bytes())
@@ -669,7 +669,7 @@ mod tests {
         );
         assert!(
             check_certificate(
-                &text.replace("LatCon", "Other"),
+                &text.replace("Example Steel", "Other"),
                 &[("office-2026", &public)]
             )
             .is_none(),

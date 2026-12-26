@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn only_local_networks_are_answered() {
-        for local in ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.20.3", "169.254.1.1", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.5"] {
+        for local in ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.7.3", "169.254.1.1", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.5"] {
             assert!(super::on_a_local_network(local.parse().unwrap()), "{local}"); // WHAT: answered. WHY: the office's own networks
         }
         for outside in ["8.8.8.8", "100.128.0.1", "2001:4860::8888", "::ffff:8.8.8.8"] {
@@ -400,8 +400,8 @@ mod tests {
         let mut over_the_network = an_answer("Example Steel", "http://192.168.1.40:8714", true);
         let mut over_loopback = over_the_network.clone();
         over_loopback.url = "http://127.0.0.1:8714".into();
-        over_the_network.id = "inst-mesa".into();
-        over_loopback.id = "inst-mesa".into();
+        over_the_network.id = "inst-shop".into();
+        over_loopback.id = "inst-shop".into();
 
         let (_a, one) = a_server(over_loopback);
         let (_b, two) = a_server(over_the_network);
@@ -413,11 +413,11 @@ mod tests {
 
     #[test]
     fn two_different_servers_are_not_folded_into_one_by_accident() {
-        let mut mesa = an_answer("Example Steel", "http://192.168.1.40:8714", true);
+        let mut shop = an_answer("Example Steel", "http://192.168.1.40:8714", true);
         let mut other = an_answer("Elm Theater", "http://192.168.1.55:8714", true);
-        mesa.id = "inst-mesa".into();
+        shop.id = "inst-shop".into();
         other.id = "inst-fox".into();
-        let (_a, one) = a_server(mesa);
+        let (_a, one) = a_server(shop);
         let (_b, two) = a_server(other);
         assert_eq!(ask(&[one, two], Duration::from_millis(700)).len(), 2);
     }

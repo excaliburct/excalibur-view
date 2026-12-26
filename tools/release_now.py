@@ -397,7 +397,7 @@ def run(args):
 
 def channel_from(argv):
     """`stable` unless --preview was typed: a release is for everyone by default."""
-    return "preview" if "--preview" in argv else "stable"  # WHAT: the channel the release is signed for. WHY: 0.7.2: an early-only 0.7.1 reached the office servers but no desktop, which locked Mesa Fab out
+    return "preview" if "--preview" in argv else "stable"  # WHAT: the channel the release is signed for. WHY: 0.7.2: an early-only 0.7.1 reached the office servers but no desktop, which locked an office out
 
 
 def given(argv, flag):

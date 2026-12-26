@@ -31,8 +31,8 @@ fn start() -> Office {
     let data =
         std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("matrix-{n:016x}")); // WHAT: a fresh folder. WHY: tests run side by side
     let config = Config {
-        name: "LatCon".into(), // WHAT: the office's name. WHY: as LatCon's
-        data: data.clone(),    // WHAT: its data folder. WHY: fresh
+        name: "Example Steel".into(), // WHAT: the office's name. WHY: any office's
+        data: data.clone(),           // WHAT: its data folder. WHY: fresh
         listen: "127.0.0.1:0".parse().unwrap(), // WHAT: any free port, on this machine. WHY: an inside address
         tls: true,                              // WHAT: HTTPS. WHY: as an office runs it
         devices: hyperview_server::config::Devices::Required, // WHAT: devices required. WHY: the thing under test

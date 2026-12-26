@@ -117,7 +117,7 @@ fn office(
     }
     client
         .claim(&hub::Setup {
-            company: "Mesa Fab".into(),
+            company: "Example Steel".into(),
             name: "Owner".into(),
             email: email.into(),
             password: password.into(),

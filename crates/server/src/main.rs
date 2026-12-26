@@ -111,7 +111,7 @@ fn main() {
         "--invite-admin" => invite_admin(given.get(2).map(String::as_str), given.get(3).map(String::as_str)), // WHAT: an administrator's invitation, made on the server itself. WHY: a server in the cloud has no office network to claim it from (docs/CLOUD-HOSTING.md)
         "--reopen-claim" | "--make-admin" | "--reset-admins" | "--retry-citadel-move" | "--upgrade-grace" => device_console(&first, Some(given.get(2..).map(|rest| rest.join(" ")).unwrap_or_default().as_str()).filter(|code| !code.is_empty())), // WHAT: the device list's console commands. WHY: §3 and the security review's M3; on the server itself
         #[cfg(windows)]
-        "--install-citadel-cell" => { // WHAT: the Citadel cell installed from the office's private IT kit. WHY: View's public release never carries it (Creede, 2026-11-13)
+        "--install-citadel-cell" => { // WHAT: the Citadel cell installed from the office's private IT kit. WHY: View's public release never carries it (decided 2026-11-13)
             let Some(zip) = std::env::args_os().nth(2) else {
                 eprintln!("  Say which zip: hyperview-server --install-citadel-cell \"D:\\CitadelServer-1.1.7-win-x64-cell.zip\""); // WHAT: how to use it. WHY: a person types it
                 std::process::exit(2);

@@ -156,7 +156,7 @@ fn walkthrough() -> Result<(), String> {
     println!();
 
     let year = this_year();
-    let suggested = format!("mesafab-{year}");
+    let suggested = format!("excalibur-{year}");
     println!("  What should this key be called? A release records the name of the");
     println!("  key that signed it, so a key can be replaced later without every");
     println!("  older build refusing every newer release.");

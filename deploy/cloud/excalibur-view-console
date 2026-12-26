@@ -13,7 +13,7 @@ set -euo pipefail  # WHAT: stop at the first error. WHY: a command must not run 
 
 if [[ "$(id -u)" -ne 0 ]]; then echo "Run it with sudo, like: sudo excalibur-view-console --invite-admin owner@acme.com" >&2; exit 2; fi  # WHAT: root needed. WHY: it reads the settings and becomes the server's account
 case "${1:-}" in
-  --invite-admin|--make-admin|--reset-admins|--reopen-claim|--upgrade-grace|--offsite-backup|--offsite-drill|--move-cad|--move-archetype) ;;  # WHAT: the console commands, the CAD and Archetype move-ins among them. WHY: each reads or writes the server's own data; one cloud server carries View, CAD and Archetype (Creede, 2026-12-09)
+  --invite-admin|--make-admin|--reset-admins|--reopen-claim|--upgrade-grace|--offsite-backup|--offsite-drill|--move-cad|--move-archetype) ;;  # WHAT: the console commands, the CAD and Archetype move-ins among them. WHY: each reads or writes the server's own data; one cloud server carries View, CAD and Archetype (decided 2026-12-09)
   *) echo "Use one of: --invite-admin <email> [days] | --make-admin <code> | --reset-admins | --upgrade-grace <days> | --offsite-backup | --offsite-drill ... | --move-cad <folder> | --move-archetype <folder>" >&2; exit 2 ;;  # WHAT: refused. WHY: never a second server, never anything else
 esac
 program=/opt/excalibur-view/current/hyperview-server  # WHAT: the release that runs. WHY: the same program as the service

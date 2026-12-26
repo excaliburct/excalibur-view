@@ -55,7 +55,7 @@ pub fn measured(
             // than counted as nothing.
             continue;
         };
-        let scale = scale_for(&markup, sheets.get(stored.page)); // WHAT: the markup's own scale, else its sheet's. WHY: what the viewer measured it with (takeoff::read_document); a sheet calibrated in the viewer has no scale here, so its markups came back unscaled (Mesa, 2026-11-24)
+        let scale = scale_for(&markup, sheets.get(stored.page)); // WHAT: the markup's own scale, else its sheet's. WHY: what the viewer measured it with (takeoff::read_document); a sheet calibrated in the viewer has no scale here, so its markups came back unscaled (reported by an office, 2026-11-24)
         let row = takeoff::measure(
             stored.page,
             pdf::Ref::new(0, 0),
@@ -231,7 +231,7 @@ pub fn to_csv(markups: &[Stored], sheets: &[SheetScale], columns: &[Column]) -> 
         let Some(markup) = read_markup(&stored.dictionary) else {
             continue;
         };
-        let scale = scale_for(&markup, sheets.get(stored.page)); // WHAT: the markup's own scale, else its sheet's. WHY: what the viewer measured it with (takeoff::read_document); a sheet calibrated in the viewer has no scale here, so its markups came back unscaled (Mesa, 2026-11-24)
+        let scale = scale_for(&markup, sheets.get(stored.page)); // WHAT: the markup's own scale, else its sheet's. WHY: what the viewer measured it with (takeoff::read_document); a sheet calibrated in the viewer has no scale here, so its markups came back unscaled (reported by an office, 2026-11-24)
         rows.push(takeoff::measure(
             stored.page,
             pdf::Ref::new(0, 0),

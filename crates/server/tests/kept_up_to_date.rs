@@ -919,7 +919,7 @@ fn a_server_update_takes_only_the_cell_fleet_delivered_and_never_strands_a_runni
     std::fs::create_dir_all(&home).unwrap(); // WHAT: made. WHY: the cell goes in it
     let server = sign(&key, "9.0.1", Channel::Stable, SERVER_PLATFORM, "ExcaliburView-Server.exe", b"server 9.0.1"); // WHAT: the version updated to. WHY: its cell is looked for
     assert!(stage_cell(&server, &trusted, &home, false).is_ok() && stage_cell(&server, &trusted, &home, true).is_ok(), "no cell here: the update goes ahead"); // WHAT: allowed. WHY: nothing to strand
-    std::fs::create_dir_all(home.join("citadel")).unwrap(); // WHAT: a cell installed here. WHY: LatCon's server
+    std::fs::create_dir_all(home.join("citadel")).unwrap(); // WHAT: a cell installed here. WHY: an office's server
     assert!(stage_cell(&server, &trusted, &home, true).unwrap_err().contains("hasn't been delivered by Fleet"), "a licensed office running the cell waits for Fleet's delivery"); // WHAT: refused. WHY: never strand the cell
     assert!(stage_cell(&server, &trusted, &home, false).is_ok(), "an office whose licence no longer lists citadel updates; its cell doesn't run"); // WHAT: allowed. WHY: nothing to strand
 
@@ -927,7 +927,7 @@ fn a_server_update_takes_only_the_cell_fleet_delivered_and_never_strands_a_runni
     let signed = sign(&key, "9.0.1", Channel::Stable, hub::feed::CITADEL_PLATFORM, "ExcaliburOffice-Citadel.tar.gz", &part); // WHAT: signed with the release key. WHY: the same signature as the server
     hyperview_server::cellbundle::keep_pushed(&home, &signed, &part).unwrap(); // WHAT: kept, as a push leaves it. WHY: Fleet delivered it
     stage_cell(&server, &trusted, &home, false).unwrap(); // WHAT: an unlicensed office. WHY: below
-    assert!(!home.join("citadel.new").exists(), "an office not licensed for citadel never unpacks the cell, even one that is there"); // WHAT: nothing staged. WHY: Creede, 2026-11-13
+    assert!(!home.join("citadel.new").exists(), "an office not licensed for citadel never unpacks the cell, even one that is there"); // WHAT: nothing staged. WHY: decided 2026-11-13
     stage_cell(&server, &trusted, &home, true).unwrap(); // WHAT: staged. WHY: put in place at the next start
     assert_eq!(std::fs::read(home.join("citadel.new").join("Citadel Server.exe")).unwrap(), b"cell 9.0.1", "the cell waits beside the server"); // WHAT: unpacked. WHY: the new server checks and swaps it
 

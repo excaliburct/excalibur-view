@@ -111,7 +111,7 @@ fn view_record(db: &Connection) -> Result<Option<(String, String)>> {
 
 // ---------------------------------------------------------------- names and the keep rule
 
-const KEEP: [(&str, usize); 3] = [("daily", 7), ("weekly", 4), ("monthly", 12)]; // WHAT: how many of each are kept. WHY: Creede's rule, the same as Arc Valley's.
+const KEEP: [(&str, usize); 3] = [("daily", 7), ("weekly", 4), ("monthly", 12)]; // WHAT: how many of each are kept. WHY: the house rule for every office.
 const EXT: &str = ".tar.gz.age"; // WHAT: the catalog's ending. WHY: says what it is: a gzipped tar, encrypted with age.
 
 /// The catalog's name for a moment, in UTC, to the second.
@@ -684,7 +684,7 @@ pub fn private_key_in(work: &Path) -> Option<PathBuf> {
 pub fn check_recipients(text: &str) -> Result<usize> {
     const CH: &str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"; // WHAT: the letters an age key uses (bech32). WHY: anything else is a typo.
     if text.to_ascii_uppercase().contains("AGE-SECRET-KEY-") {
-        bail!("the recipients file holds a PRIVATE key (AGE-SECRET-KEY-…). Only the public line (age1…) belongs on this server. Remove it now, and keep the private key with Creede, off this machine.");
+        bail!("the recipients file holds a PRIVATE key (AGE-SECRET-KEY-…). Only the public line (age1…) belongs on this server. Remove it now, and keep the private key with the owner, off this machine.");
     } // WHAT: refuse a private key. WHY: the key that opens every backup must never sit on the machine they are meant to survive.
     let keys: Vec<&str> = text
         .lines()
@@ -762,7 +762,7 @@ impl Target {
                 exe,
                 config: work.join("rclone.conf"),
                 remote: remote.trim_end_matches('/').to_string(),
-            }); // WHAT: the remote and its settings file. WHY: Creede makes rclone.conf on the box; this program never reads it, rclone does.
+            }); // WHAT: the remote and its settings file. WHY: the owner makes rclone.conf on the box; this program never reads it, rclone does.
         }
         if spec.trim().is_empty() {
             bail!("no target given");
@@ -1154,7 +1154,7 @@ impl Cipher {
         Ok(hex(&h.finalize())) // WHAT: the fingerprint. WHY: compared with the file's name.
     }
 
-    /// Opens a passphrase-locked file (Creede's locked key): age asks for the passphrase on the console itself.
+    /// Opens a passphrase-locked file (the owner's locked key): age asks for the passphrase on the console itself.
     ///
     /// # Errors
     ///
@@ -1196,7 +1196,7 @@ impl Cipher {
         }
     }
 
-    /// Decrypts with Creede's private key (an unlocked key: see `Drill::run`, which opens a locked one once).
+    /// Decrypts with the owner's private key (an unlocked key: see `Drill::run`, which opens a locked one once).
     ///
     /// # Errors
     ///
@@ -1905,18 +1905,18 @@ impl Job<'_> {
             "a fault planted by a test"
         ); // WHAT: the tests' fault, when one is planted. WHY: proves a fault becomes a failed run.
         let own = self.own(); // WHAT: the job's folder. WHY: spool and salt.
-        let recipients = self.work.join("age-recipients.txt"); // WHAT: the public key file. WHY: Creede puts it there.
+        let recipients = self.work.join("age-recipients.txt"); // WHAT: the public key file. WHY: the owner puts it there.
         let keys = check_recipients(&std::fs::read_to_string(&recipients).unwrap_or_default())
             .map_err(|e| refuse(2, format!("{e} ({})", recipients.display())))?; // WHAT: check it first. WHY: refuse before anything is copied.
         if let Some(why) = others_can_change(&self.work) {
             return Err(refuse(2, format!("{why}; only the system, administrators and this server's own account may change the work folder, its bin and rclone.conf (README.md, Off-site backups)")));
         } // WHAT: refuse a work folder others could change. WHY: whoever can swap bin/age or rclone.conf can read or redirect every backup.
         if let Some(found) = private_key_in(&self.work) {
-            return Err(refuse(2, format!("{} holds a PRIVATE key. Only the public line (age1...) belongs on this server: move that file off this machine, to Creede", found.display())));
+            return Err(refuse(2, format!("{} holds a PRIVATE key. Only the public line (age1...) belongs on this server: move that file off this machine, to the owner", found.display())));
         } // WHAT: a private key anywhere in the work folder. WHY: the key that opens every backup must never sit beside them.
         if let Target::Rclone { config, exe, .. } = &self.target {
             if !config.exists() || !exe.exists() {
-                return Err(refuse(2, format!("rclone or its settings are missing ({} / {}). Creede sets these up once (README.md, Off-site backups).", exe.display(), config.display())));
+                return Err(refuse(2, format!("rclone or its settings are missing ({} / {}). The owner sets these up once (README.md, Off-site backups).", exe.display(), config.display())));
             }
         } // WHAT: the bucket's settings. WHY: say what's missing, not an rclone error at night.
         if let Some(exe) = self.cipher.program() {
@@ -2708,7 +2708,7 @@ fn inside(a: &Path, b: &Path) -> bool {
 /// What a drill is asked to do.
 pub struct Drill<'a> {
     pub job: Job<'a>, // WHAT: the product, target and cipher. WHY: the same as the backup's.
-    pub identity: PathBuf, // WHAT: Creede's private key (on a USB stick). WHY: never kept on the server.
+    pub identity: PathBuf, // WHAT: the owner's private key (on a USB stick). WHY: never kept on the server.
     pub scratch: PathBuf,  // WHAT: an empty folder for the restore. WHY: never the live data.
     pub object: Option<String>, // WHAT: a catalog to drill, or the newest. WHY: any copy can be proven.
     pub full: bool, // WHAT: every file, or a sample. WHY: a full restore is the disaster case; a sample is the monthly check.
@@ -2895,7 +2895,7 @@ impl Drill<'_> {
         let tgz = dl.join("catalog.tar.gz");
         j.cipher
             .decrypt_file(identity, &enc, &tgz)
-            .map_err(|e| refuse(2, format!("{e:#}")))?; // WHAT: decrypt with Creede's key. WHY: only that key opens it.
+            .map_err(|e| refuse(2, format!("{e:#}")))?; // WHAT: decrypt with the owner's key. WHY: only that key opens it.
         let restored = self.scratch.join("restored"); // WHAT: the restored data folder. WHY: what a real restore copies into place.
         let mut gz =
             flate2::read::GzDecoder::new(std::fs::File::open(&tgz).map_err(|e| refuse(2, e))?); // WHAT: gunzip. WHY: the catalog is gzipped.
@@ -3107,7 +3107,7 @@ impl Drill<'_> {
     }
 }
 
-/// Creede's key for one drill: a locked key (age's own format) is opened once, beside itself on his USB stick, never on
+/// The owner's key for one drill: a locked key (age's own format) is opened once, beside itself on the USB stick, never on
 /// the server's disk, and deleted when this is dropped, pass or fail. An unlocked key is used as it is.
 struct OpenedKey {
     path: PathBuf,
@@ -3497,7 +3497,7 @@ pub fn main_from_args(
             sample,
             keep: flags.contains("--keep"),
         }
-        .run() // WHAT: run it. WHY: Creede, with the key on a USB stick.
+        .run() // WHAT: run it. WHY: the owner, with the key on a USB stick.
     };
     if exit.code != 0 && exit.code != 5 && !exit.why.is_empty() {
         eprintln!("{}", exit.why);

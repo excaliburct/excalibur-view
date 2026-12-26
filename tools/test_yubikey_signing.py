@@ -674,7 +674,7 @@ class FinishRefuses(Bench):
             return lambda r: r["items"][0].update(changes)
         broken = {
             "the wrong format": (lambda r: r.update(format="something/1"), "is not in the format this reads"),
-            "another product": (lambda r: r.update(product="arcvalley"), "is for 'arcvalley'"),
+            "another product": (lambda r: r.update(product="otherapp"), "is for 'otherapp'"),
             "no version": (lambda r: r.update(version=""), "names no version"),
             "a step with capitals": (lambda r: r.update(step="Release"), "has no proper step name"),
             "a step too long": (lambda r: r.update(step="r" * 41), "has no proper step name"),

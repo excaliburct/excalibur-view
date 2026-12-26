@@ -118,15 +118,15 @@ LINUX_FILE = "ExcaliburView-linux"
 # cloud server's root checks its signature and puts it in (deploy/cloud).
 LINUX_SERVER_FILE = "ExcaliburView-Server-linux"  # WHAT: its name on the release. WHY: a cloud server is sent it by this name
 # The Office Server's Citadel cell, made by tools/citadel_cell.py from the
-# LatCon release pinned in packaging/citadel-cell.json. It is NEVER part of a
+# private release pinned in packaging/citadel-cell.json. It is NEVER part of a
 # release made here: View's releases are public, and the cell is only for
-# offices licensed for citadel (Creede, 2026-11-13). Fleet's recipe signs it
+# offices licensed for citadel (decided 2026-11-13). Fleet's recipe signs it
 # with hyperview-release as this platform and pushes it to those offices only.
 CITADEL_PLATFORM = "windows-x64-citadel"  # WHAT: the cell's part. WHY: hub::feed::CITADEL_PLATFORM
 CITADEL_FILE = "ExcaliburOffice-Citadel.tar.gz"  # WHAT: its name on the release. WHY: the server downloads it by this name
 NOT_PUBLIC = ("The Citadel cell never goes in View's public release: only its pin does (packaging/citadel-cell.json). "
               "Fleet's recipe signs it for licensed offices with: hyperview-release prepare --platform windows-x64-citadel "
-              "(docs/OFFICE-ENROLLMENT.md §6c).")  # WHAT: the refusal. WHY: Creede, 2026-11-13: offices without citadel never download it
+              "(docs/OFFICE-ENROLLMENT.md §6c).")  # WHAT: the refusal. WHY: decided 2026-11-13: offices without citadel never download it
 FILES = {APP_PLATFORM: APP_FILE, SERVER_PLATFORM: SERVER_FILE, MAC_PLATFORM: MAC_FILE, LINUX_PLATFORM: LINUX_FILE, LINUX_SERVER_PLATFORM: LINUX_SERVER_FILE, CITADEL_PLATFORM: CITADEL_FILE}
 MANIFEST = "release.json"
 
@@ -1485,7 +1485,7 @@ def parser():
     ways_to_sign(s)
     s.add_argument("--version", help="needed with --key and --prepare")
     s.add_argument("--channel", choices=["preview", "stable"], default="stable",
-                   help="stable (the default): every office and seat takes it; preview: only offices set to get them early")  # WHAT: stable unless asked. WHY: 0.7.2: an early-only 0.7.1 locked Mesa Fab's desktops out
+                   help="stable (the default): every office and seat takes it; preview: only offices set to get them early")  # WHAT: stable unless asked. WHY: 0.7.2: an early-only 0.7.1 locked an office's desktops out
     s.add_argument("--notes-file")
     s.add_argument("--app", help="the Windows program; needed with --key and --prepare")
     s.add_argument("--mac", help="the Mac program, zipped by deploy/macos/build.sh")

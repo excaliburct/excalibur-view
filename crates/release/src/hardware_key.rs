@@ -975,7 +975,7 @@ mod tests {
         };
         let cases: Vec<(Box<dyn Fn(&mut Value)>, &str)> = vec![
             (Box::new(|r| r["format"] = json!("something/1")), "is not in the format this reads"),
-            (Box::new(|r| r["product"] = json!("arcvalley")), "is for 'arcvalley'"),
+            (Box::new(|r| r["product"] = json!("otherapp")), "is for 'otherapp'"),
             (Box::new(|r| r["version"] = json!("")), "names no version"),
             (Box::new(|r| r["step"] = json!("Release")), "has no proper step name"),
             (Box::new(|r| r["step"] = json!("r".repeat(41))), "has no proper step name"),

@@ -66,7 +66,7 @@ pub fn folder(home: &Path) -> PathBuf {
 
 /// The key's permissions, as SDDL: protected (nothing inherited from the key
 /// store's folder), the system in full, nobody else.
-pub const KEY_SDDL: &str = "D:P(A;;FA;;;SY)"; // WHAT: SYSTEM full (FA) only. WHY: Creede, 2026-11-15: the Office Server ends TLS itself, so the cell never needs its key; no other account gains anything
+pub const KEY_SDDL: &str = "D:P(A;;FA;;;SY)"; // WHAT: SYSTEM full (FA) only. WHY: decided 2026-11-15: the Office Server ends TLS itself, so the cell never needs its key; no other account gains anything
 
 /// One entry of a key's permissions, as Windows reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,7 +296,7 @@ pub fn forget_copies(
 ) -> Result<Vec<PathBuf>, String> {
     let Some(when) = served else {
         return Err("the Citadel cell hasn't answered a computer with its kept key yet, so the copies of its key were kept: they are the only way back if the key were lost. Run this again once the office's computers use the cell".to_string());
-        // WHAT: refused. WHY: Creede, 2026-11-16: only once the cell has served
+        // WHAT: refused. WHY: decided 2026-11-16: only once the cell has served
     };
     let kept = folder(home); // WHAT: the kept folder. WHY: below
     if !kept.join(KEY_NAME_FILE).is_file() || !kept.join(CERTIFICATE_FILE).is_file() {
@@ -522,7 +522,7 @@ mod tests {
             .unwrap(); // WHAT: opened. WHY: below
         let point = key.public_key().as_ref().to_vec(); // WHAT: its point. WHY: rcgen writes it
         let pair = rcgen::KeyPair::from_remote(Box::new(Held(key, point.clone()))).unwrap(); // WHAT: the remote key. WHY: as on Windows
-        let cert = certificate_params("LATCON-SERVER_1", time::OffsetDateTime::now_utc())
+        let cert = certificate_params("SHOP-SERVER_1", time::OffsetDateTime::now_utc())
             .unwrap()
             .self_signed(&pair)
             .unwrap(); // WHAT: made. WHY: the new office's certificate
@@ -536,7 +536,7 @@ mod tests {
             "CN=Citadel Server"
         ); // WHAT: the subject. WHY: as Citadel's
         assert!(
-            der.windows(14).any(|w| w == b"LATCON-SERVER1"),
+            der.windows(12).any(|w| w == b"SHOP-SERVER1"),
             "the machine's name, cleaned"
         ); // WHAT: the SAN. WHY: SafeName drops odd characters
         let parsed = rustls::pki_types::CertificateDer::from(der.clone()); // WHAT: as a TLS client sees it. WHY: it must parse

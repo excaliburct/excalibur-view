@@ -4,7 +4,7 @@
 Run it: python3 tools/test_release_channel.py
 
 0.7.1 went up as an early release: a GitHub prerelease with "preview" in its
-release.json. Mesa Fab's office server, set to get them early, took it; every
+release.json. An office server set to get them early, took it; every
 desktop on the stable channel skips prereleases, so none could follow, and the
 device list then shut them out of the server. These tests hold the fix: a
 normal release is signed "stable" and published as a full GitHub release, and
@@ -55,7 +55,7 @@ class AReleaseSignedByDefault(Bench):
             quietly(publish.cmd_upload, mock.Mock(token_file="t", repo="o/r", version="9.4.0", notes_file=None,
                                                   files=[out, self.app, self.server, self.mac], extra=[]))  # WHAT: uploaded and published. WHY: as `release` does
         release = github.release("v9.4.0")  # WHAT: what GitHub now shows. WHY: checked
-        self.assertIs(release["prerelease"], False, "a full release, which every stable seat sees")  # WHAT: not a prerelease. WHY: the root cause at Mesa Fab
+        self.assertIs(release["prerelease"], False, "a full release, which every stable seat sees")  # WHAT: not a prerelease. WHY: the root cause of the lockout
         self.assertEqual(github.patches[-1]["make_latest"], "true", "and the latest")  # WHAT: the latest. WHY: the website's download page follows it
         self.assertIs(github.patches[-1]["draft"], False)  # WHAT: public. WHY: published
 

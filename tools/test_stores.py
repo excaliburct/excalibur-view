@@ -257,7 +257,7 @@ class PlayCalls(Keys):  # WHAT: the calls a real Play release makes. WHY: the re
         open(aab, "wb").close()  # WHAT: empty. WHY: only sent.
         body = play_release.plan("com.excaliburct.view", "internal", "draft", "0.6.30", "")  # WHAT: a draft on internal. WHY: the other choices.
         self.assertEqual(play_release.release(play, body, aab, aab), 7)  # WHAT: completed. WHY: as above.
-        self.assertEqual(json.loads(http.calls[3][3])["releases"][0]["status"], "draft")  # WHAT: a draft. WHY: Creede presses release.
+        self.assertEqual(json.loads(http.calls[3][3])["releases"][0]["status"], "draft")  # WHAT: a draft. WHY: the owner presses release.
         self.assertNotIn("releaseNotes", json.loads(http.calls[3][3])["releases"][0])  # WHAT: no notes, no field. WHY: Play keeps the old ones out.
 
     def test_bad_edit_id_refused(self):  # WHAT: an edit id that is not plain. WHY: it goes into addresses.

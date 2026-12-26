@@ -27,7 +27,7 @@ fn start_with(change: impl FnOnce(&mut Config), n: u64) -> Office {
     let data =
         std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("devices-{n:016x}")); // WHAT: a fresh folder. WHY: tests run side by side
     let mut config = Config {
-        name: "LatCon".into(),
+        name: "Example Steel".into(),
         data: data.clone(),
         listen: "127.0.0.1:0".parse().unwrap(),
         tls: true, // WHAT: HTTPS. WHY: proofs are bound to the pin
@@ -836,7 +836,7 @@ fn the_office_identity_is_served_once_stored() {
     assert_eq!(status, 404, "none yet");
     hyperview_server::devices::store_identity(
         &office.store(),
-        "excalibur-office-cert/1\ncompany LatCon\n",
+        "excalibur-office-cert/1\ncompany Example Steel\n",
     )
     .unwrap();
     let (agent, _) = hub::pinned::agent(Some(&office.pin)).unwrap();
@@ -908,7 +908,7 @@ fn guard_6_a_server_once_seen_verified_is_never_accepted_unverified() {
     let signing = ed25519_dalek::SigningKey::from_bytes(&[42u8; 32]);
     let public = hub::update::hex(&signing.verifying_key().to_bytes());
     let keys = [("office-test", public.as_str())];
-    let statement = format!("excalibur-office-cert/1\ncompany LatCon\nlicense lic_1\npin {}\ncitadel-pin none\nissued 2026-11-11\n", office.pin);
+    let statement = format!("excalibur-office-cert/1\ncompany Example Steel\nlicense lic_1\npin {}\ncitadel-pin none\nissued 2026-11-11\n", office.pin);
     let cert = format!(
         "{statement}signature office-test {}\n",
         hub::update::hex(&signing.sign(statement.as_bytes()).to_bytes())

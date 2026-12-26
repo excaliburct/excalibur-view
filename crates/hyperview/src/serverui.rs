@@ -3086,7 +3086,7 @@ fn computers_section(ui: &mut egui::Ui, theme: ui::chrome::Theme, office: &mut O
             let who = if c.display_name.is_empty() { c.os_user.as_str() } else { c.display_name.as_str() }; // WHAT: the person. WHY: named first
             let name = format!("{who} ({})", c.machine); // WHAT: "Dana (DANA-LAPTOP)". WHY: what an admin recognises
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{name}, {}{}{}  ({})", hub::device::app_title(&c.app), if c.admin { ", admin" } else { "" }, if c.scope == "citadel" { ", LatCon Estimating only" } else { "" }, hub::device::short_id(&c.id))).size(11.0)); // WHAT: who, the app, whether an admin, whether for the estimating program only, and its code. WHY: one line each
+                ui.label(RichText::new(format!("{name}, {}{}{}  ({})", hub::device::app_title(&c.app), if c.admin { ", admin" } else { "" }, if c.scope == "citadel" { ", estimating program only" } else { "" }, hub::device::short_id(&c.id))).size(11.0)); // WHAT: who, the app, whether an admin, whether for the estimating program only, and its code. WHY: one line each
                 if let Some(note) = carried_over_note(c) { // WHAT: a computer carried over from Citadel. WHY: only it has the button and the note
                     if ui.small_button("Let it use every app").on_hover_text("It came over from the old Citadel Server, approved for estimating only.").clicked() { // WHAT: the button that widens it. WHY: as before, now inside the Citadel case
                         actions.computer = Some((c.id.clone(), ComputerChange::Approve, name.clone())); // WHAT: approved for every app. WHY: security review M1: an admin widens it

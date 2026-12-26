@@ -24,13 +24,13 @@ fn start() -> Office {
         .join(format!("from-nothing-{n:016x}")); // WHAT: a folder that doesn't exist yet. WHY: a fresh install
     assert!(!data.exists(), "an empty start"); // WHAT: nothing there. WHY: a fresh install
     let config = Config {
-        name: "LatCon".into(),
+        name: "Example Steel".into(),
         data: data.clone(),
         listen: "127.0.0.1:0".parse().unwrap(),
         tls: true,
         devices: hyperview_server::config::Devices::Required,
         ..Config::default()
-    }; // WHAT: the office server as LatCon runs it: HTTPS, devices required. WHY: the shipped settings
+    }; // WHAT: the office server as an office runs it: HTTPS, devices required. WHY: the shipped settings
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -98,9 +98,9 @@ fn an_office_from_an_empty_folder_to_two_linked_computers_and_the_citadel_cell()
     assert!(marks.device_me().unwrap().admin); // WHAT: and an admin. WHY: it decides the rest
     let claimed = marks
         .claim(&hub::Setup {
-            company: "LatCon".into(),
+            company: "Example Steel".into(),
             name: "Mark".into(),
-            email: "mark@latcon.test".into(),
+            email: "owner@shop.test".into(),
             password: ["girder", "plate", "weld", "shim"].join("-"),
         })
         .unwrap(); // WHAT: the office's first account. WHY: from Mark's approved computer
@@ -134,7 +134,7 @@ fn an_office_from_an_empty_folder_to_two_linked_computers_and_the_citadel_cell()
         .join(&hub::Join {
             code: claimed.join_code.clone(),
             name: "Dana".into(),
-            email: "dana@latcon.test".into(),
+            email: "dana@shop.test".into(),
             password: ["camber", "weld", "joist", "plate"].join("-"),
         })
         .unwrap(); // WHAT: Dana's account, by the office's code. WHY: a person on the approved PC
@@ -227,7 +227,7 @@ struct OldService;
 
 impl hyperview_server::cellmove::OldService for OldService {
     fn found(&self) -> Option<String> {
-        Some(r"C:\Program Files\Citadel Server\Citadel Server.exe".to_string()) // WHAT: installed, at its usual place. WHY: LatCon's 1.0 server
+        Some(r"C:\Program Files\Citadel Server\Citadel Server.exe".to_string()) // WHAT: installed, at its usual place. WHY: a 1.0 server
     }
     fn stop_and_disable(&self) -> Result<(), String> {
         Ok(()) // WHAT: stopped and disabled. WHY: before the move

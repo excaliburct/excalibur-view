@@ -1100,7 +1100,7 @@ mod tests {
 
     #[test]
     fn outlines_are_off_unless_somebody_asks_for_them() { // WHAT: the outlines switch and its default. WHY: the boxes stay away unless asked for
-        assert!(!crate::prefs::Prefs::default().text_outlines, "a new seat outlines only under the pointer"); // WHAT: off by default. WHY: what Arc Valley asked for
+        assert!(!crate::prefs::Prefs::default().text_outlines, "a new seat outlines only under the pointer"); // WHAT: off by default. WHY: what an office asked for
         let older: crate::prefs::Prefs = serde_json::from_str("{}").expect("an empty settings file reads"); // WHAT: settings from before the switch. WHY: they must not turn the boxes on
         assert!(!older.text_outlines, "settings written before the switch outline everything"); // WHAT: still off. WHY: the same
         assert!(shows_outline(true, false), "the paragraph under the pointer is always outlined"); // WHAT: hover shows. WHY: you see what a click opens

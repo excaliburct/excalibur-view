@@ -12,7 +12,7 @@
 //! - every request after (`excalibur-request/1`), bound to the method, the
 //!   path and query exactly as sent, the body's SHA-256 and the time.
 //!
-//! The .NET side (`LatCon Estimating` and the Citadel cell) builds the same
+//! The .NET side (the estimating program and the Citadel cell) builds the same
 //! bytes; `docs/office-enrollment-vectors.json` holds the fixed key, id and
 //! signatures both sides test against.
 
@@ -551,7 +551,7 @@ pub struct Me {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Info {
     pub id: String, // WHAT: the device id. WHY: the one the approve, refuse and remove calls name
-    pub app: String, // WHAT: which app. WHY: "wants to use LatCon Estimating"
+    pub app: String, // WHAT: which app. WHY: "wants to use the estimating program"
     #[serde(default)]
     pub app_version: String, // WHAT: its version. WHY: shown
     pub machine: String, // WHAT: the computer. WHY: shown
@@ -594,7 +594,7 @@ pub fn app_title(app: &str) -> &str {
         "view" => "Excalibur View", // WHAT: View. WHY: its own name
         "cad" => "Excalibur CAD",   // WHAT: CAD. WHY: likewise
         "archetype" => "Archetype", // WHAT: Archetype. WHY: likewise
-        "latcon-estimating" => "LatCon Estimating", // WHAT: Citadel's app at LatCon. WHY: likewise
+        "latcon-estimating" => "LatCon Estimating", // WHAT: Citadel's estimating app. WHY: likewise
         other => other, // WHAT: anything else, as it is. WHY: never stored, but never hidden either
     }
 }

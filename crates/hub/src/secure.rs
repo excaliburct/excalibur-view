@@ -350,8 +350,8 @@ mod tests {
     #[test]
     fn one_server_is_one_key_however_its_address_is_written() {
         assert_eq!(
-            plain("http://192.168.20.3:8714"),
-            Some(("192.168.20.3:8714".into(), "192.168.20.3".into()))
+            plain("http://192.168.7.3:8714"),
+            Some(("192.168.7.3:8714".into(), "192.168.7.3".into()))
         );
         for same in [
             "http://office:8714",

@@ -510,7 +510,7 @@ fn an_earlier_versions_founding_mark_no_longer_counts_and_its_signed_founding_li
         &office,
         &sam,
         &signed(&issuer(), "evl_f", Edition::Office, 0, "forever"),
-    ); // WHAT: its signed founding licence. WHY: what Mesa Fab, Arc Valley and LatCon are given
+    ); // WHAT: its signed founding licence. WHY: what the founding offices are given
     assert_eq!(status, 200, "{standing}");
     assert_eq!(
         (standing["state"].as_str(), standing["sharing"].as_bool()),

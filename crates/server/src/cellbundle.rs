@@ -8,7 +8,7 @@
 //!
 //! The cell is never on the public release feed: Excalibur View's releases
 //! carry only its pin. It reaches an office two ways, both only when the
-//! office's licence lists `citadel` (Creede, 2026-11-13):
+//! office's licence lists `citadel` (decided 2026-11-13):
 //!
 //! - **installing:** `hyperview-server --install-citadel-cell "<zip>"`, run
 //!   by an administrator with the zip from the office's private IT kit. The
@@ -78,7 +78,7 @@ pub struct Pin {
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     #[serde(default)]
-    pub url: String, // WHAT: the private LatCon release asset. WHY: where the IT kit and Fleet fetch it
+    pub url: String, // WHAT: the private release asset. WHY: where the IT kit and Fleet fetch it
     #[serde(default)]
     pub sha256: String, // WHAT: the zip's SHA-256. WHY: checked before anything in it is used
 }

@@ -647,7 +647,7 @@ fn a_sync_key_made_for_another_program_never_sets_a_manifest() {
     let other = office.post(
         &office.admin,
         "/me/keys",
-        json!({ "purpose": "sync", "name": "LatCon" }),
+        json!({ "purpose": "sync", "name": "Example Steel" }),
     )["key"]
         .as_str()
         .unwrap()

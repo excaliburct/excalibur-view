@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-/// The cell's HTTPS port: Citadel's own, so `LatCon Estimating`'s wire is unchanged.
+/// The cell's HTTPS port: Citadel's own, so the estimating program's wire is unchanged.
 pub const PORT: u16 = crate::citadel::PORT; // WHAT: 47110. WHY: §6
 
 /// The longest line either side sends, its line end aside.
@@ -1076,7 +1076,7 @@ mod tests {
         }
         fn hello(&self, version: &str) -> Value {
             self.asked.borrow_mut().push(format!("hello {version}"));
-            json!({"ok":true,"office":"LatCon","modules":["view","citadel"]})
+            json!({"ok":true,"office":"Example Steel","modules":["view","citadel"]})
         }
         fn migrate(&self, devices: &[crate::devices::Paired]) -> Value {
             self.asked

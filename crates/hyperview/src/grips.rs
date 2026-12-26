@@ -815,7 +815,7 @@ mod tests {
 
 #[cfg(test)]
 mod turned_boxes {
-    // WHAT: a text box on a turned sheet grows the way its words read. WHY: 0.6.31 grew it up the stored page, which is sideways on the shown sheet (Creede, 2026-11-11)
+    // WHAT: a text box on a turned sheet grows the way its words read. WHY: 0.6.31 grew it up the stored page, which is sideways on the shown sheet (reported 2026-11-11)
     use super::*;
 
     fn turned_note(turn: i64) -> Markup {

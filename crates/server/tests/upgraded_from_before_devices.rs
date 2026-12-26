@@ -16,9 +16,9 @@ use hyperview_server::{auth, devices, Config, Store};
 use rusqlite::params;
 
 const PASSWORD: &str = "brace-gusset-purlin-shim-42"; // WHAT: everybody's password. WHY: long enough for the server's rule
-const OWNER: &str = "owner@mesa.example"; // WHAT: the office's administrator from before 0.7.0. WHY: an existing admin account
-const DANA: &str = "dana@mesa.example"; // WHAT: an estimator from before 0.7.0. WHY: an existing ordinary account
-const NEWCOMER: &str = "new@mesa.example"; // WHAT: an account made after the upgrade. WHY: the grace is not for it
+const OWNER: &str = "owner@shop.example"; // WHAT: the office's administrator from before 0.7.0. WHY: an existing admin account
+const DANA: &str = "dana@shop.example"; // WHAT: an estimator from before 0.7.0. WHY: an existing ordinary account
+const NEWCOMER: &str = "new@shop.example"; // WHAT: an account made after the upgrade. WHY: the grace is not for it
 
 /// The server as an office runs it, over a data folder made before it started.
 struct Office {
@@ -39,8 +39,8 @@ fn folder(name: &str) -> std::path::PathBuf {
 /// The configuration an office's server runs with, over `data`.
 fn config(data: &std::path::Path) -> Config {
     Config {
-        name: "Mesa Fab".into(), // WHAT: the office's name. WHY: as Mesa's server is called
-        data: data.to_path_buf(), // WHAT: the data folder. WHY: the one the test made
+        name: "Example Steel".into(), // WHAT: the office's name. WHY: any office's
+        data: data.to_path_buf(),     // WHAT: the data folder. WHY: the one the test made
         listen: "127.0.0.1:0".parse().unwrap(), // WHAT: any free port on this computer. WHY: tests run side by side
         tls: true, // WHAT: HTTPS, with plain HTTP on the same port. WHY: as 0.7.x serves; seats from before 0.7.0 speak plain HTTP
         devices: hyperview_server::config::Devices::Required, // WHAT: devices required. WHY: as the real Office Server runs
@@ -224,7 +224,7 @@ fn newcomer(office: &Office) {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)] // WHAT: the whole upgrade in one test. WHY: each step leans on the one before, as at Mesa Fab; split, each part would start over from 0.6.31
+#[allow(clippy::too_many_lines)] // WHAT: the whole upgrade in one test. WHY: each step leans on the one before, as at a real office; split, each part would start over from 0.6.31
 fn an_office_upgraded_from_0_6_31_keeps_working_claims_its_admin_and_updates_its_seats() {
     let data = folder("upgraded"); // WHAT: a fresh data folder. WHY: this test's own
     let old_session = as_0_6_31_left_it(&data); // WHAT: the database as 0.6.31 left it, and a seat's session. WHY: the upgrade under test starts there
@@ -540,7 +540,7 @@ fn an_admin_account_on_a_new_computer_becomes_the_admin_computer_when_there_is_n
 #[test]
 fn a_fresh_install_gets_no_grace_and_keeps_its_own_day() {
     let data = folder("fresh");
-    let office = start(&data); // WHAT: no database before it. WHY: LatCon's server, installed fresh
+    let office = start(&data); // WHAT: no database before it. WHY: a server installed fresh
     newcomer(&office); // WHAT: the first account, made after the first start. WHY: as /setup makes it
     devices::open_for_the_upgrade(&office.store(), time::OffsetDateTime::now_utc()); // WHAT: the next start. WHY: it must find nothing to carry over
     assert_eq!(
@@ -565,7 +565,7 @@ fn a_fresh_install_gets_no_grace_and_keeps_its_own_day() {
 
 #[test]
 fn an_office_already_on_0_7_1_with_its_admin_set_gets_the_grace_and_no_new_claim() {
-    let data = folder("mesa-on-0-7-1");
+    let data = folder("office-on-0-7-1");
     let old_session = as_0_6_31_left_it(&data); // WHAT: the database as 0.6.31 left it, and a seat's session. WHY: the upgrade under test starts there
     let office = start(&data); // WHAT: this version, started over it. WHY: its first start is the upgrade
     let store = office.store();
@@ -580,7 +580,7 @@ fn an_office_already_on_0_7_1_with_its_admin_set_gets_the_grace_and_no_new_claim
     }
     store
         .set_setting(devices::settings::BEGAN, &now_text(-1))
-        .unwrap(); // WHAT: 0.7.1 began the device list yesterday. WHY: Mesa, 2026-11-20
+        .unwrap(); // WHAT: 0.7.1 began the device list yesterday. WHY: an office, 2026-11-20
     store
         .set_setting(devices::settings::CLAIM_UNTIL, &now_text(-1))
         .unwrap(); // WHAT: its claiming window long shut. WHY: as 0.7.1 set it
@@ -596,7 +596,7 @@ fn an_office_already_on_0_7_1_with_its_admin_set_gets_the_grace_and_no_new_claim
                 params![admin.key().id()],
             )?)
         })
-        .unwrap(); // WHAT: the admin computer the owner made with --make-admin. WHY: as at Mesa
+        .unwrap(); // WHAT: the admin computer the owner made with --make-admin. WHY: as at a real office
     devices::open_for_the_upgrade(&store, time::OffsetDateTime::now_utc()); // WHAT: 0.7.2's first start. WHY: under test
     assert!(
         office.setting(devices::settings::GRACE_UNTIL).is_some(),
@@ -619,7 +619,7 @@ fn an_office_already_on_0_7_1_with_its_admin_set_gets_the_grace_and_no_new_claim
         ("approved".to_string(), true),
         "the admin computer is as it was"
     );
-    let updated = signer(21); // WHAT: an old desktop, updated to 0.7.2. WHY: Mesa's seats after they update
+    let updated = signer(21); // WHAT: an old desktop, updated to 0.7.2. WHY: an office's seats after they update
     office
         .client(&updated)
         .ask_to_be_let_in("view", "Dana")
@@ -1086,7 +1086,7 @@ fn the_upgrade_is_read_from_the_old_schema_marker_not_from_account_dates() {
     }
     store
         .set_setting(devices::settings::BEGAN, &now_text(-1))
-        .unwrap(); // WHAT: the device list began yesterday. WHY: Mesa
+        .unwrap(); // WHAT: the device list began yesterday. WHY: an office
     devices::open_for_the_upgrade(&store, time::OffsetDateTime::now_utc());
     assert!(
         office.setting(devices::settings::GRACE_UNTIL).is_some(),
@@ -1104,7 +1104,7 @@ fn the_upgrade_is_read_from_the_old_schema_marker_not_from_account_dates() {
 
 #[test]
 fn a_fresh_install_whose_clock_ran_ahead_is_not_upgraded() {
-    // LatCon's case: 0.7.1 installed fresh, its clock three days ahead at the first start, then set right.
+    // A fresh install's case: 0.7.1 installed fresh, its clock three days ahead at the first start, then set right.
     let data = folder("l2-skew");
     let office = start(&data); // WHAT: a fresh server. WHY: its device list begins now
     let ahead = now_text(3); // WHAT: what the wrong clock wrote at the first start. WHY: both settings are written in one start, by one clock

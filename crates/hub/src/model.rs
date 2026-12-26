@@ -173,7 +173,7 @@ pub struct Sheet {
     /// on every sheet): the `/Measure` dictionary, written as PDF and base64.
     /// Absent when nobody has set one on the office's copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub measure: Option<String>, // WHAT: the sheet's scale as the viewer set it. WHY: it lived only in one seat's downloaded copy, and the next open downloaded the drawing again without it (Mesa, 2026-11-24)
+    pub measure: Option<String>, // WHAT: the sheet's scale as the viewer set it. WHY: it lived only in one seat's downloaded copy, and the next open downloaded the drawing again without it (reported by an office, 2026-11-24)
     /// The set's revision when that scale was last set or cleared; absent
     /// when nobody ever has. A clear is `measure` absent with this present.
     #[serde(default, skip_serializing_if = "Option::is_none")]

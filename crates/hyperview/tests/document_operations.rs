@@ -1401,7 +1401,7 @@ fn a_picture_put_on_a_sheet_is_really_there_when_it_is_rendered() {
 
 #[test]
 fn words_and_a_picture_pasted_onto_a_blank_sheet_added_to_a_set_are_drawn() {
-    // WHAT: a blank sheet added to a set, a picture and words pasted on it, saved, and the sheet drawn by pdfium. WHY: Creede could not paste photos or words onto a blank sheet; this proves both reach the file and show on the sheet.
+    // WHAT: a blank sheet added to a set, a picture and words pasted on it, saved, and the sheet drawn by pdfium. WHY: a user could not paste photos or words onto a blank sheet; this proves both reach the file and show on the sheet.
     let scratch = Scratch::new("pasted");
     let sheet = scratch.at("set.pdf");
     a_set(&sheet, 2, &["S-101", "S-102"]);

@@ -1518,7 +1518,7 @@ fn corners_of(area: [f64; 4]) -> Vec<[f64; 2]> {
 
 #[cfg(test)]
 mod turned_words {
-    // WHAT: text boxes on sheets a PDF turns for showing. WHY: 0.6.31 wrote their words along the stored page, so on a sheet stored sideways the words were shown sideways (Creede, 2026-11-11)
+    // WHAT: text boxes on sheets a PDF turns for showing. WHY: 0.6.31 wrote their words along the stored page, so on a sheet stored sideways the words were shown sideways (reported 2026-11-11)
     use super::*;
 
     const WORDS: &str = "Welds were completed 6 in on the top of the bars and 1 1/2 in on the vertical sides"; // WHAT: a field note long enough to wrap. WHY: how far it wraps shows which way it reads

@@ -300,7 +300,7 @@ fn stage_citadel_cell(zip: &Path) -> Result<String, String> {
     let store = crate::Store::open(&config.database(), &config.blobs()).map_err(|e| format!("the Office Server's data couldn't be opened ({e})"))?; // WHAT: its store. WHY: the licence it holds
     let server = crate::api::Server::new(store, config); // WHAT: the server's view of its licence, the data folder's licence file taken as at a start. WHY: the same rule the service applies
     if !crate::office::licensed(&server).contains(&hub::license::Module::Citadel) {
-        return Err(format!("{}; nothing was installed. Put the office's licence (listing citadel) in {} and run this again.", crate::cellbundle::NOT_LICENSED, data_folder().display())); // WHAT: refused. WHY: Creede, 2026-11-13: only licensed offices hold the cell
+        return Err(format!("{}; nothing was installed. Put the office's licence (listing citadel) in {} and run this again.", crate::cellbundle::NOT_LICENSED, data_folder().display())); // WHAT: refused. WHY: decided 2026-11-13: only licensed offices hold the cell
     }
     drop(server); // WHAT: the database let go. WHY: before the service starts again
     let size = std::fs::metadata(zip).map_err(|e| format!("{} couldn't be read ({e})", zip.display()))?.len(); // WHAT: its size. WHY: checked before it is read

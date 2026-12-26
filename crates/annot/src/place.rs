@@ -726,7 +726,7 @@ mod tests {
 
 #[cfg(test)]
 mod turned_sheets {
-    // WHAT: a text box placed or edited on a sheet the PDF turns for showing. WHY: it takes the sheet's turn, so its words read upright (Creede, 2026-11-11)
+    // WHAT: a text box placed or edited on a sheet the PDF turns for showing. WHY: it takes the sheet's turn, so its words read upright (reported 2026-11-11)
     use super::*;
     use crate::markup::Subtype;
 
@@ -736,7 +736,7 @@ mod turned_sheets {
             "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>",
             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 2160 3024]/Rotate 90>>",
             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>",
-        ]; // WHAT: a 42 x 30 sheet stored sideways and turned, and an upright one. WHY: the sheet in Creede's screenshot, and the ordinary case
+        ]; // WHAT: a 42 x 30 sheet stored sideways and turned, and an upright one. WHY: the sheet in the report, and the ordinary case
         let mut file = b"%PDF-1.5\n".to_vec();
         let mut offsets = Vec::new();
         for (i, body) in bodies.iter().enumerate() {
@@ -789,7 +789,7 @@ mod turned_sheets {
         let reference = first.add(0, &mut old).unwrap(); // WHAT: a box written unturned. WHY: stands in for one written by 0.6.31
         let once = Document::from_bytes(first.finish().apply(&doc));
         let mut back = read_page(&once, 0).into_iter().find(|(r, _)| *r == reference).unwrap().1; // WHAT: the box as read back. WHY: as the app reads it before an edit
-        back.dict.remove("Rotate"); // WHAT: as 0.6.31 left it, with no turn at all. WHY: the case on Creede's sheet
+        back.dict.remove("Rotate"); // WHAT: as 0.6.31 left it, with no turn at all. WHY: the case on the reported sheet
         let mut edit = Placer::new(&once);
         assert!(edit.replace(reference, &mut back));
         assert_eq!(turn_in(edit.finish().apply(&once), reference), Some(90), "edited, it takes the sheet's turn");
